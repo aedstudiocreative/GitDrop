@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { App as CapacitorApp } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
 import {
   BookOpen,
   Clock,
@@ -6,6 +8,7 @@ import {
   FileArchive,
   History,
   Info,
+  LogOut,
   Menu,
   Moon,
   RefreshCw,
@@ -88,7 +91,54 @@ export default function App() {
 
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [showExitDialog, setShowExitDialog] = useState(false);
   const syncingRef = useRef(false);
+
+  const backStateRef = useRef({
+    previewOpen: false,
+    mobileMenuOpen: false,
+    showExitDialog: false,
+    activeTab: 'upload' as WorkspaceTab,
+  });
+
+  useEffect(() => {
+    backStateRef.current = {
+      previewOpen: previewTarget !== null,
+      mobileMenuOpen,
+      showExitDialog,
+      activeTab,
+    };
+  }, [previewTarget, mobileMenuOpen, showExitDialog, activeTab]);
+
+  // Handle Android hardware Back button in Capacitor APK
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+
+    const listenerPromise = CapacitorApp.addListener('backButton', () => {
+      const state = backStateRef.current;
+      if (state.previewOpen) {
+        setPreviewTarget(null);
+        return;
+      }
+      if (state.mobileMenuOpen) {
+        setMobileMenuOpen(false);
+        return;
+      }
+      if (state.showExitDialog) {
+        setShowExitDialog(false);
+        return;
+      }
+      if (state.activeTab !== 'upload') {
+        setActiveTab('upload');
+        return;
+      }
+      setShowExitDialog(true);
+    });
+
+    return () => {
+      void listenerPromise.then((handle) => handle.remove());
+    };
+  }, []);
 
   // Apply dark class to <html>
   useEffect(() => {
@@ -778,6 +828,53 @@ export default function App() {
         isOnline={isOnline}
         onClose={() => setPreviewTarget(null)}
       />
+
+      {/* Android Back Exit Confirmation Dialog */}
+      {showExitDialog && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="exit-dialog-title"
+        >
+          <div className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-[#111827]">
+            <div className="flex items-center gap-3 text-slate-900 dark:text-slate-100">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                <LogOut className="h-4 w-4" />
+              </div>
+              <h2 id="exit-dialog-title" className="text-base font-semibold">
+                Keluar dari Aplikasi?
+              </h2>
+            </div>
+
+            <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+              Apakah Anda yakin ingin keluar dari GitDrop? File di antrean offline dan pengaturan Anda tetap tersimpan aman di perangkat.
+            </p>
+
+            <div className="mt-5 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setShowExitDialog(false)}
+                className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowExitDialog(false);
+                  if (Capacitor.isNativePlatform()) {
+                    void CapacitorApp.exitApp();
+                  }
+                }}
+                className="rounded-lg bg-red-600 px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-red-700"
+              >
+                Ya, Keluar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

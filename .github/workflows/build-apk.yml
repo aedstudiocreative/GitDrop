@@ -21,22 +21,20 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24"
 
-      - name: Setup Java JDK 17
+      - name: Setup Java JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: "temurin"
-          java-version: "17"
+          java-version: "21"
 
-      - name: Setup Android SDK
+      - name: Setup Android SDK licenses
         run: |
           SDK_MGR=$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")
           if [ -x "$SDK_MGR" ]; then
             yes | "$SDK_MGR" --licenses > /dev/null 2>&1 || true
-            "$SDK_MGR" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
-          else
-            echo "Using preinstalled Android SDK at $ANDROID_HOME"
+            "$SDK_MGR" "platform-tools" || true
           fi
 
       - name: Install dependencies and build web bundle
@@ -44,66 +42,100 @@ jobs:
           npm install --legacy-peer-deps
           npm run build
 
-      - name: Initialize Capacitor Android project
+      - name: Initialize Capacitor Android project & plugins
         run: |
-          npm install --no-save --legacy-peer-deps @capacitor/core@^6.1.2 @capacitor/cli@^6.1.2 @capacitor/android@^6.1.2
+          npm install --no-save --legacy-peer-deps \
+            @capacitor/cli@^9.2.0 \
+            @capacitor/android@^9.2.0 \
+            @capacitor/splash-screen@^9.0.2 \
+            @capacitor/assets@^4.0.0 \
+            sharp
           if [ ! -d "android" ]; then
             npx cap add android
           fi
           npx cap sync android
 
-      - name: Prepare Android signing keystore
+      - name: Generate Android icons and splash screens from public/icon.svg
+        run: |
+          node -e '
+            const fs = require("fs");
+            const sharp = require("sharp");
+
+            fs.mkdirSync("assets", { recursive: true });
+
+            const iconSvg = fs.readFileSync("public/icon.svg");
+            const foregroundSvg = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none">
+              <g transform="translate(212 212) scale(1.171875)">
+                <path d="M256 132L168 220H224V316H288V220H344L256 132Z" fill="#3B82F6" />
+                <path d="M156 356H356" stroke="#F8FAFC" stroke-width="24" stroke-linecap="round" />
+              </g>
+            </svg>`);
+
+            async function run() {
+              await sharp(iconSvg).resize(1024, 1024).png().toFile("assets/icon-only.png");
+              await sharp(foregroundSvg).resize(1024, 1024).png().toFile("assets/icon-foreground.png");
+              await sharp({
+                create: { width: 1024, height: 1024, channels: 4, background: "#0B0F17" }
+              }).png().toFile("assets/icon-background.png");
+
+              const logoBuf = await sharp(iconSvg).resize(540, 540).png().toBuffer();
+              await sharp({
+                create: { width: 2732, height: 2732, channels: 4, background: "#0B0F17" }
+              })
+                .composite([{ input: logoBuf, gravity: "center" }])
+                .png()
+                .toFile("assets/splash.png");
+              fs.copyFileSync("assets/splash.png", "assets/splash-dark.png");
+            }
+            run().catch((err) => { console.error(err); process.exit(1); });
+          '
+          npx capacitor-assets generate --android --iconBackgroundColor '#0B0F17' --splashBackgroundColor '#0B0F17'
+          rm -rf assets
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x android/gradlew
+
+      - name: Build Debug & Optional Signed Release APK
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          STORE_PASS="${KEYSTORE_PASSWORD:-PfsIFjrL5doM}"
-          ALIAS_NAME="${KEY_ALIAS:-AED}"
-          KEY_PASS="${KEY_PASSWORD:-PfsIFjrL5doM}"
-          TARGET_KEYSTORE="$GITHUB_WORKSPACE/android/app/signing.keystore"
-
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > "$TARGET_KEYSTORE"
-          elif [ -f "$GITHUB_WORKSPACE/signing.keystore" ]; then
-            cp "$GITHUB_WORKSPACE/signing.keystore" "$TARGET_KEYSTORE"
-          else
-            keytool -genkeypair -v \
-              -keystore "$TARGET_KEYSTORE" \
-              -storetype PKCS12 \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -alias "$ALIAS_NAME" \
-              -storepass "$STORE_PASS" \
-              -keypass "$KEY_PASS" \
-              -dname "CN=AED STUDIO CREATIVE, OU=MALANGBONG, O=GARUT, C=ID"
-          fi
-
-      - name: Make Gradle wrapper executable
-        run: chmod +x android/gradlew
-
-      - name: Build Debug & Signed Release APKs
-        env:
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          STORE_PASS="${KEYSTORE_PASSWORD:-PfsIFjrL5doM}"
-          ALIAS_NAME="${KEY_ALIAS:-AED}"
-          KEY_PASS="${KEY_PASSWORD:-PfsIFjrL5doM}"
-          TARGET_KEYSTORE="$GITHUB_WORKSPACE/android/app/signing.keystore"
-
           cd android
           ./gradlew assembleDebug --no-daemon
-          ./gradlew assembleRelease --no-daemon \
-            -Pandroid.injected.signing.store.file="$TARGET_KEYSTORE" \
-            -Pandroid.injected.signing.store.password="$STORE_PASS" \
-            -Pandroid.injected.signing.key.alias="$ALIAS_NAME" \
-            -Pandroid.injected.signing.key.password="$KEY_PASS"
 
-          rm -f "$TARGET_KEYSTORE"
+          if [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            ALIAS_NAME="${KEY_ALIAS:-AED}"
+            TARGET_KEYSTORE="$GITHUB_WORKSPACE/android/app/signing.keystore"
+
+            if [ -n "$KEYSTORE_BASE64" ]; then
+              echo "$KEYSTORE_BASE64" | base64 -d > "$TARGET_KEYSTORE"
+            elif [ -f "$GITHUB_WORKSPACE/signing.keystore" ]; then
+              cp "$GITHUB_WORKSPACE/signing.keystore" "$TARGET_KEYSTORE"
+            else
+              keytool -genkeypair -v \
+                -keystore "$TARGET_KEYSTORE" \
+                -storetype PKCS12 \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -alias "$ALIAS_NAME" \
+                -storepass "$KEYSTORE_PASSWORD" \
+                -keypass "$KEY_PASSWORD" \
+                -dname "CN=AED STUDIO CREATIVE, OU=MALANGBONG, O=GARUT, C=ID"
+            fi
+
+            ./gradlew assembleRelease --no-daemon \
+              -Pandroid.injected.signing.store.file="$TARGET_KEYSTORE" \
+              -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+              -Pandroid.injected.signing.key.alias="$ALIAS_NAME" \
+              -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+
+            rm -f "$TARGET_KEYSTORE"
+          else
+            echo "Notice: ANDROID_KEYSTORE_PASSWORD/ANDROID_KEY_PASSWORD secrets not configured. Skipping signed release APK."
+          fi
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
@@ -117,6 +149,7 @@ jobs:
         with:
           name: GitDrop-Android-Release-APK
           path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: ignore
           retention-days: 30
 
       - name: Attach APKs to GitHub Release on Tag
@@ -124,5 +157,5 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            android/app/build/outputs/apk/release/app-release.apk
             android/app/build/outputs/apk/debug/app-debug.apk
+            android/app/build/outputs/apk/release/app-release.apk
