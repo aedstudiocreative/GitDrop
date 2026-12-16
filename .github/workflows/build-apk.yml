@@ -30,7 +30,14 @@ jobs:
           java-version: "17"
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        run: |
+          SDK_MGR=$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")
+          if [ -x "$SDK_MGR" ]; then
+            yes | "$SDK_MGR" --licenses > /dev/null 2>&1 || true
+            "$SDK_MGR" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          else
+            echo "Using preinstalled Android SDK at $ANDROID_HOME"
+          fi
 
       - name: Install dependencies and build web bundle
         run: |
