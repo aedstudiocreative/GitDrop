@@ -1,0 +1,783 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BookOpen,
+  Clock,
+  CloudUpload,
+  FileArchive,
+  History,
+  Info,
+  Menu,
+  Moon,
+  RefreshCw,
+  Settings,
+  ShieldCheck,
+  Sun,
+  Wifi,
+  WifiOff,
+  X,
+} from 'lucide-react';
+import { FilePreviewModal, type PreviewTarget } from './components/FilePreviewModal';
+import { HistoryPanel } from './components/HistoryPanel';
+import { AboutPanel, GuidePanel, PrivacyPanel } from './components/InfoPanels';
+import { OfflineQueuePanel } from './components/OfflineQueuePanel';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { SettingsPanel } from './components/SettingsPanel';
+import { UploadWorkspace } from './components/UploadWorkspace';
+import { ZipDeployerPanel } from './components/ZipDeployerPanel';
+import { deleteFileFromGitHub } from './lib/github';
+import {
+  buildQueuedItem,
+  bundleFilesAsZipFile,
+  executeDirectUpload,
+  processFileForUpload,
+  syncQueuedItemToGitHub,
+} from './lib/pipeline';
+import {
+  deleteQueuedUpload,
+  getAllQueuedUploads,
+  loadConfig,
+  loadHistory,
+  loadManualOffline,
+  loadTheme,
+  loadUploadPrefs,
+  putQueuedUpload,
+  removeCachedFilePayload,
+  saveConfig,
+  saveHistory,
+  saveManualOffline,
+  saveTheme,
+  saveUploadPrefs,
+} from './lib/storage';
+import type {
+  GitHubConfig,
+  QueuedUploadItem,
+  StagedFile,
+  ThemeMode,
+  UploadHistoryItem,
+  UploadPreferences,
+  WorkspaceTab,
+} from './types';
+
+function createId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>('upload');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
+
+  const [theme, setTheme] = useState<ThemeMode>(() => loadTheme());
+  const [config, setConfig] = useState<GitHubConfig>(() => loadConfig());
+  const [prefs, setPrefs] = useState<UploadPreferences>(() => loadUploadPrefs());
+  const [history, setHistory] = useState<UploadHistoryItem[]>(() => loadHistory());
+  const [queue, setQueue] = useState<QueuedUploadItem[]>([]);
+
+  const [browserOnline, setBrowserOnline] = useState<boolean>(
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [manualOffline, setManualOffline] = useState<boolean>(() => loadManualOffline());
+  const isOnline = browserOnline && !manualOffline;
+
+  const [stagedFiles, setStagedFiles] = useState<StagedFile[]>([]);
+  const [passphrase, setPassphrase] = useState('');
+  const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(null);
+
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const syncingRef = useRef(false);
+
+  // Apply dark class to <html>
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === 'dark') {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+    saveTheme(theme);
+  }, [theme]);
+
+  // Listen to browser online/offline connectivity
+  useEffect(() => {
+    const handleOnline = () => setBrowserOnline(true);
+    const handleOffline = () => setBrowserOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
+  // Load IndexedDB offline queue on mount
+  useEffect(() => {
+    let mounted = true;
+    void getAllQueuedUploads().then((items) => {
+      if (mounted) setQueue(items);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const persistHistory = useCallback((updater: (prev: UploadHistoryItem[]) => UploadHistoryItem[]) => {
+    setHistory((prev) => {
+      const next = updater(prev);
+      saveHistory(next);
+      return next;
+    });
+  }, []);
+
+  const handleSaveConfig = useCallback((next: GitHubConfig) => {
+    setConfig(next);
+    saveConfig(next);
+  }, []);
+
+  const handleUpdatePrefs = useCallback((next: UploadPreferences) => {
+    setPrefs(next);
+    saveUploadPrefs(next);
+  }, []);
+
+  const toggleManualOffline = useCallback(() => {
+    setManualOffline((prev) => {
+      const next = !prev;
+      saveManualOffline(next);
+      return next;
+    });
+  }, []);
+
+  const handleAddFiles = useCallback(
+    (files: FileList | File[]) => {
+      const incoming = Array.from(files).map<StagedFile>((file) => ({
+        id: createId(),
+        file,
+        originalName: file.name,
+        size: file.size,
+        mimeType: file.type || 'application/octet-stream',
+        compressionFormat: prefs.compressionEnabled ? prefs.compressionFormat : 'none',
+        encrypt: prefs.encryptionEnabled,
+        status: 'ready',
+      }));
+      setStagedFiles((prev) => [...prev, ...incoming]);
+    },
+    [prefs.compressionEnabled, prefs.compressionFormat, prefs.encryptionEnabled]
+  );
+
+  const handleRemoveStaged = useCallback((id: string) => {
+    setStagedFiles((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  const handleUpdateStagedOptions = useCallback(
+    (id: string, patch: Partial<Pick<StagedFile, 'compressionFormat' | 'encrypt'>>) => {
+      setStagedFiles((prev) =>
+        prev.map((item) => (item.id === id ? { ...item, ...patch, errorMessage: undefined } : item))
+      );
+    },
+    []
+  );
+
+  const processAndDispatchSingle = useCallback(
+    async (staged: StagedFile) => {
+      setStagedFiles((prev) =>
+        prev.map((f) =>
+          f.id === staged.id ? { ...f, status: 'processing', errorMessage: undefined } : f
+        )
+      );
+
+      try {
+        const processed = await processFileForUpload({
+          file: staged.file,
+          compressionFormat: staged.compressionFormat,
+          skipIfLarger: prefs.skipIfLarger,
+          encrypt: staged.encrypt,
+          passphrase,
+          imageOptimize: {
+            enabled: prefs.imageOptimizeEnabled,
+            maxDimension: prefs.imageMaxDimension,
+            quality: prefs.imageQuality,
+            convertToWebp: prefs.imageConvertWebp,
+          },
+        });
+
+        if (isOnline) {
+          setStagedFiles((prev) =>
+            prev.map((f) => (f.id === staged.id ? { ...f, status: 'uploading' } : f))
+          );
+
+          const uploaded = await executeDirectUpload({
+            id: staged.id,
+            file: staged.file,
+            processed,
+            config,
+          });
+
+          persistHistory((prev) => [uploaded, ...prev]);
+          setStagedFiles((prev) => prev.filter((f) => f.id !== staged.id));
+        } else {
+          const queued = buildQueuedItem({
+            id: staged.id,
+            file: staged.file,
+            processed,
+            config,
+          });
+          await putQueuedUpload(queued);
+          setQueue((prev) => [...prev, queued]);
+          setStagedFiles((prev) => prev.filter((f) => f.id !== staged.id));
+          setSyncNotice(
+            `"${staged.originalName}" disimpan ke antrean offline dan akan otomatis diunggah saat terhubung.`
+          );
+        }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Gagal memproses file.';
+        setStagedFiles((prev) =>
+          prev.map((f) =>
+            f.id === staged.id ? { ...f, status: 'error', errorMessage: message } : f
+          )
+        );
+      }
+    },
+    [config, isOnline, passphrase, persistHistory, prefs.skipIfLarger]
+  );
+
+  const handleUploadSingle = useCallback(
+    async (id: string) => {
+      const target = stagedFiles.find((f) => f.id === id);
+      if (!target) return;
+      await processAndDispatchSingle(target);
+    },
+    [processAndDispatchSingle, stagedFiles]
+  );
+
+  const handleUploadAll = useCallback(async () => {
+    const snapshot = [...stagedFiles];
+    for (const item of snapshot) {
+      await processAndDispatchSingle(item);
+    }
+  }, [processAndDispatchSingle, stagedFiles]);
+
+  const handleBundleStagedAsZip = useCallback(async () => {
+    if (stagedFiles.length < 2) return;
+    const bundledFile = await bundleFilesAsZipFile(stagedFiles.map((s) => s.file));
+    setStagedFiles([
+      {
+        id: createId(),
+        file: bundledFile,
+        originalName: bundledFile.name,
+        size: bundledFile.size,
+        mimeType: 'application/zip',
+        compressionFormat: 'none',
+        encrypt: prefs.encryptionEnabled,
+        status: 'ready',
+      },
+    ]);
+  }, [prefs.encryptionEnabled, stagedFiles]);
+
+  const syncAllQueued = useCallback(async () => {
+    if (syncingRef.current || !isOnline) return;
+    const currentQueue = await getAllQueuedUploads();
+    if (currentQueue.length === 0) return;
+
+    if (!config.token.trim() || !config.owner.trim() || !config.repo.trim()) {
+      setSyncNotice(
+        'Sinkronisasi otomatis tertunda: lengkapi Token & Repositori GitHub di Pengaturan.'
+      );
+      return;
+    }
+
+    syncingRef.current = true;
+    setIsSyncing(true);
+    let syncedCount = 0;
+
+    try {
+      for (const item of currentQueue) {
+        if (!navigator.onLine || manualOffline) break;
+
+        const syncingItem: QueuedUploadItem = {
+          ...item,
+          status: 'syncing',
+          errorMessage: undefined,
+        };
+        setQueue((prev) => prev.map((q) => (q.id === item.id ? syncingItem : q)));
+
+        try {
+          const uploaded = await syncQueuedItemToGitHub(item, config);
+          await deleteQueuedUpload(item.id);
+          setQueue((prev) => prev.filter((q) => q.id !== item.id));
+          persistHistory((prev) => [uploaded, ...prev]);
+          syncedCount += 1;
+        } catch (err) {
+          const errMsg = err instanceof Error ? err.message : 'Gagal mengunggah ke GitHub.';
+          const failedItem: QueuedUploadItem = {
+            ...item,
+            status: 'failed',
+            errorMessage: errMsg,
+          };
+          await putQueuedUpload(failedItem);
+          setQueue((prev) => prev.map((q) => (q.id === item.id ? failedItem : q)));
+        }
+      }
+
+      if (syncedCount > 0) {
+        setSyncNotice(`${syncedCount} file dari antrean offline berhasil disinkronkan ke GitHub.`);
+      }
+    } finally {
+      syncingRef.current = false;
+      setIsSyncing(false);
+    }
+  }, [config, isOnline, manualOffline, persistHistory]);
+
+  // Automatic synchronization whenever connectivity returns
+  useEffect(() => {
+    if (isOnline && queue.length > 0 && !syncingRef.current) {
+      void syncAllQueued();
+    }
+  }, [isOnline, queue.length, syncAllQueued]);
+
+  const handleRemoveQueued = useCallback(async (id: string) => {
+    await deleteQueuedUpload(id);
+    setQueue((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  const handleDeleteLocalHistory = useCallback(
+    (id: string) => {
+      persistHistory((prev) => prev.filter((item) => item.id !== id));
+      void removeCachedFilePayload(id);
+    },
+    [persistHistory]
+  );
+
+  const handleDeleteRemoteAndLocal = useCallback(
+    async (item: UploadHistoryItem) => {
+      await deleteFileFromGitHub({
+        token: config.token,
+        owner: item.owner,
+        repo: item.repo,
+        branch: item.branch,
+        repoPath: item.repoPath,
+        sha: item.sha,
+      });
+      persistHistory((prev) => prev.filter((h) => h.id !== item.id));
+      void removeCachedFilePayload(item.id);
+    },
+    [config.token, persistHistory]
+  );
+
+  const navItems: Array<{
+    id: WorkspaceTab;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    count?: number;
+  }> = useMemo(
+    () => [
+      { id: 'upload', label: 'Unggah File', icon: CloudUpload },
+      { id: 'zip-deploy', label: 'ZIP Deployer', icon: FileArchive },
+      { id: 'history', label: 'Riwayat Unggahan', icon: History, count: history.length },
+      { id: 'queue', label: 'Antrean Offline', icon: Clock, count: queue.length },
+      { id: 'settings', label: 'Pengaturan Token', icon: Settings },
+    ],
+    [history.length, queue.length]
+  );
+
+  const infoItems: Array<{
+    id: WorkspaceTab;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }> = useMemo(
+    () => [
+      { id: 'about', label: 'Tentang Aplikasi', icon: Info },
+      { id: 'privacy', label: 'Kebijakan & Privasi', icon: ShieldCheck },
+      { id: 'guide', label: 'Cara Penggunaan', icon: BookOpen },
+    ],
+    []
+  );
+
+  const activeTitle =
+    navItems.find((n) => n.id === activeTab)?.label ||
+    infoItems.find((i) => i.id === activeTab)?.label ||
+    'Unggah File';
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-[#0B0F17] dark:text-slate-100">
+      <div className="flex min-h-screen">
+        {/* Desktop Sidebar */}
+        {desktopSidebarOpen && (
+          <aside className="hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-white lg:flex dark:border-slate-800 dark:bg-[#111827]">
+            <div className="flex h-16 items-center border-b border-slate-200 px-6 dark:border-slate-800">
+              <span className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 dark:text-slate-100">
+                GitDrop
+              </span>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-6">
+              <nav className="space-y-1" aria-label="Menu utama">
+                {navItems.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setActiveTab(item.id)}
+                      className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors whitespace-nowrap ${
+                        isActive
+                          ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300'
+                          : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-slate-100'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 truncate">
+                        <Icon className="h-4 w-4 shrink-0" />
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      {typeof item.count === 'number' && item.count > 0 && (
+                        <span className="text-xs text-slate-500 tabular-nums dark:text-slate-400">
+                          {item.count}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </nav>
+
+              <div className="border-t border-slate-200 pt-4 dark:border-slate-800">
+                <p className="px-3 pb-2 text-xs font-medium text-slate-500 dark:text-slate-400">
+                  Informasi &amp; Panduan
+                </p>
+                <nav className="space-y-1" aria-label="Informasi aplikasi">
+                  {infoItems.map((item) => {
+                    const Icon = item.icon;
+                    const isActive = activeTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setActiveTab(item.id)}
+                        className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
+                          isActive
+                            ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300'
+                            : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-slate-100'
+                        }`}
+                      >
+                        <Icon className="h-4 w-4 shrink-0" />
+                        <span className="truncate">{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </nav>
+              </div>
+            </div>
+
+            <div className="space-y-3 border-t border-slate-200 p-4 dark:border-slate-800">
+              <PWAInstallButton />
+              <p className="text-center text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                Copyright &copy; {new Date().getFullYear()} | Aed Studio Creative
+              </p>
+            </div>
+          </aside>
+        )}
+
+        {/* Mobile 3-Line Menu Drawer */}
+        {mobileMenuOpen && (
+          <div className="fixed inset-0 z-40 flex lg:hidden">
+            <div
+              className="fixed inset-0 bg-slate-950/50"
+              onClick={() => setMobileMenuOpen(false)}
+            />
+            <aside className="relative z-50 flex w-72 flex-col bg-white dark:bg-[#111827]">
+              <div className="flex h-16 items-center justify-between border-b border-slate-200 px-5 dark:border-slate-800">
+                <span className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                  GitDrop
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(false)}
+                  aria-label="Tutup menu"
+                  className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-4 space-y-6">
+                <nav className="space-y-1">
+                  {navItems.map((item) => {
+                    const Icon = item.icon;
+                    const isActive = activeTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setActiveTab(item.id);
+                          setMobileMenuOpen(false);
+                        }}
+                        className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
+                          isActive
+                            ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300'
+                            : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <Icon className="h-4 w-4" />
+                          <span>{item.label}</span>
+                        </span>
+                        {typeof item.count === 'number' && item.count > 0 && (
+                          <span className="text-xs tabular-nums">{item.count}</span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </nav>
+
+                <div className="border-t border-slate-200 pt-4 dark:border-slate-800">
+                  <p className="px-3 pb-2 text-xs font-medium text-slate-500 dark:text-slate-400">
+                    Informasi &amp; Panduan
+                  </p>
+                  <nav className="space-y-1">
+                    {infoItems.map((item) => {
+                      const Icon = item.icon;
+                      const isActive = activeTab === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            setActiveTab(item.id);
+                            setMobileMenuOpen(false);
+                          }}
+                          className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                            isActive
+                              ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300'
+                              : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          <Icon className="h-4 w-4" />
+                          <span>{item.label}</span>
+                        </button>
+                      );
+                    })}
+                  </nav>
+                </div>
+              </div>
+
+              <div className="space-y-3 border-t border-slate-200 p-4 dark:border-slate-800">
+                <PWAInstallButton />
+                <p className="text-center text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                  Copyright &copy; {new Date().getFullYear()} | Aed Studio Creative
+                </p>
+              </div>
+            </aside>
+          </div>
+        )}
+
+        {/* Main Viewport */}
+        <div className="flex min-w-0 flex-1 flex-col">
+          {/* Top Bar */}
+          <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-slate-200 bg-white/95 px-4 backdrop-blur-xs lg:px-8 dark:border-slate-800 dark:bg-[#111827]/95">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                aria-label="Buka menu navigasi"
+                className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 lg:hidden dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                <Menu className="h-5 w-5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setDesktopSidebarOpen((v) => !v)}
+                aria-label="Buka atau tutup menu navigasi"
+                className="hidden rounded-lg p-2 text-slate-600 hover:bg-slate-100 lg:inline-flex dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                <Menu className="h-5 w-5" />
+              </button>
+              <div className="flex items-center gap-2 text-sm text-slate-500 truncate dark:text-slate-400">
+                <span className="hidden sm:inline">Workspace</span>
+                <span className="hidden sm:inline" aria-hidden="true">/</span>
+                <span className="font-medium text-slate-900 truncate dark:text-slate-100">
+                  {activeTitle}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+              {/* Mode Offline Toggle (Top-Right Main Page) */}
+              <button
+                type="button"
+                onClick={toggleManualOffline}
+                title={
+                  isOnline
+                    ? 'Status terhubung — klik untuk mengaktifkan Mode Offline'
+                    : manualOffline
+                    ? 'Mode Offline manual aktif — klik untuk kembali Online'
+                    : 'Perangkat sedang offline'
+                }
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  !isOnline
+                    ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300 dark:hover:bg-amber-950/60'
+                    : 'border-slate-200 bg-white text-emerald-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-emerald-400 dark:hover:bg-slate-700'
+                }`}
+              >
+                {isOnline ? (
+                  <>
+                    <Wifi className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Online</span>
+                  </>
+                ) : (
+                  <>
+                    <WifiOff className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">
+                      {manualOffline ? 'Mode Offline' : 'Offline'}
+                    </span>
+                  </>
+                )}
+              </button>
+
+              {/* Theme Toggle (Top-Right Main Page) */}
+              <button
+                type="button"
+                onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+                aria-label={theme === 'dark' ? 'Ganti ke tema terang' : 'Ganti ke tema gelap'}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                {theme === 'dark' ? (
+                  <>
+                    <Sun className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Terang</span>
+                  </>
+                ) : (
+                  <>
+                    <Moon className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Gelap</span>
+                  </>
+                )}
+              </button>
+
+              {queue.length > 0 && isOnline && (
+                <button
+                  type="button"
+                  onClick={() => void syncAllQueued()}
+                  disabled={isSyncing}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-blue-700 disabled:opacity-50 whitespace-nowrap shrink-0"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+                  {isSyncing ? 'Menyinkronkan...' : `Sinkronkan (${queue.length})`}
+                </button>
+              )}
+            </div>
+          </header>
+
+          {/* Content Container */}
+          <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 lg:px-8 lg:py-8">
+            {syncNotice && (
+              <div className="mb-6 flex items-center justify-between gap-4 rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-3 text-xs font-medium text-blue-800 dark:border-blue-900/50 dark:bg-blue-950/30 dark:text-blue-300">
+                <span>{syncNotice}</span>
+                <button
+                  type="button"
+                  onClick={() => setSyncNotice(null)}
+                  className="text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-200"
+                >
+                  Tutup
+                </button>
+              </div>
+            )}
+
+            {activeTab === 'upload' && (
+              <UploadWorkspace
+                config={config}
+                prefs={prefs}
+                isOnline={isOnline}
+                stagedFiles={stagedFiles}
+                recentUploads={history}
+                passphrase={passphrase}
+                onPassphraseChange={setPassphrase}
+                onUpdatePrefs={handleUpdatePrefs}
+                onAddFiles={handleAddFiles}
+                onRemoveStaged={handleRemoveStaged}
+                onClearStaged={() => setStagedFiles([])}
+                onBundleStagedAsZip={handleBundleStagedAsZip}
+                onUpdateStagedOptions={handleUpdateStagedOptions}
+                onUploadAll={handleUploadAll}
+                onUploadSingle={handleUploadSingle}
+                onPreviewFile={(file) => setPreviewTarget({ kind: 'file', file })}
+                onPreviewHistory={(item) => setPreviewTarget({ kind: 'history', item })}
+                onOpenSettings={() => setActiveTab('settings')}
+              />
+            )}
+
+            {activeTab === 'zip-deploy' && (
+              <ZipDeployerPanel
+                config={config}
+                isOnline={isOnline}
+                onPreviewFile={(file) => setPreviewTarget({ kind: 'file', file })}
+                onOpenSettings={() => setActiveTab('settings')}
+              />
+            )}
+
+            {activeTab === 'history' && (
+              <HistoryPanel
+                history={history}
+                onPreview={(item) => setPreviewTarget({ kind: 'history', item })}
+                onDeleteLocal={handleDeleteLocalHistory}
+                onDeleteRemoteAndLocal={handleDeleteRemoteAndLocal}
+                onGoToUpload={() => setActiveTab('upload')}
+                isOnline={isOnline}
+                hasToken={Boolean(config.token.trim())}
+              />
+            )}
+
+            {activeTab === 'queue' && (
+              <OfflineQueuePanel
+                queue={queue}
+                isOnline={isOnline}
+                isSyncing={isSyncing}
+                onSyncAll={() => void syncAllQueued()}
+                onPreview={(item) => setPreviewTarget({ kind: 'queued', item })}
+                onRemoveItem={(id) => void handleRemoveQueued(id)}
+              />
+            )}
+
+            {activeTab === 'settings' && (
+              <SettingsPanel
+                config={config}
+                isOnline={isOnline}
+                onSaveConfig={handleSaveConfig}
+              />
+            )}
+
+            {activeTab === 'about' && (
+              <AboutPanel
+                onGoToUpload={() => setActiveTab('upload')}
+                onGoToSettings={() => setActiveTab('settings')}
+              />
+            )}
+
+            {activeTab === 'privacy' && <PrivacyPanel />}
+
+            {activeTab === 'guide' && (
+              <GuidePanel
+                onGoToUpload={() => setActiveTab('upload')}
+                onGoToSettings={() => setActiveTab('settings')}
+              />
+            )}
+          </main>
+
+          <footer className="border-t border-slate-200 px-4 py-4 text-center text-xs text-slate-500 tabular-nums lg:px-8 dark:border-slate-800 dark:text-slate-400">
+            Copyright &copy; {new Date().getFullYear()} | Aed Studio Creative
+          </footer>
+        </div>
+      </div>
+
+      {/* In-App File Previewer & AES-256 Decryptor Modal */}
+      <FilePreviewModal
+        target={previewTarget}
+        config={config}
+        isOnline={isOnline}
+        onClose={() => setPreviewTarget(null)}
+      />
+    </div>
+  );
+}

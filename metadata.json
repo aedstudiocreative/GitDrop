@@ -1,0 +1,6 @@
+{
+  "name": "GitDrop — Pengunggah File GitHub Aman",
+  "description": "Alat unggah file drag-and-drop ke GitHub dengan link unduhan publik instan, kompresi otomatis, enkripsi AES-256 lokal, pratinjau file, tema gelap, dan sinkronisasi mode offline.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

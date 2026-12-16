@@ -1,0 +1,19 @@
+{
+  "id": "/",
+  "name": "GitDrop — Pengunggah File GitHub Aman",
+  "short_name": "GitDrop",
+  "description": "Alat unggah file drag-and-drop ke GitHub dengan link unduhan publik instan, kompresi otomatis, enkripsi AES-256 lokal, dan sinkronisasi mode offline.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#0B0F17",
+  "background_color": "#0B0F17",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
