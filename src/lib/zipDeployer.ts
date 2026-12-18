@@ -172,66 +172,80 @@ export async function deployUnpackedZipToGitHub(params: {
   });
 
   let remainingEntries = selected;
+  let parentCommitSha: string | null = null;
+  let baseTreeSha: string | null = null;
+  let isNewBranch = false;
 
-  // Handle completely empty repository by creating initial commit via Contents API
   if (refRes.status === 409 || refRes.status === 404) {
-    const first = selected[0];
-    const firstTargetPath = joinTargetPath(targetFolder, first.cleanPath);
-    const initRes = await fetch(
-      `${baseRepoUrl}/contents/${encodePathSegments(firstTargetPath)}`,
-      {
-        method: 'PUT',
-        headers,
-        body: JSON.stringify({
-          message: commitMessage || `chore: deploy ${first.cleanPath} via GitDrop ZIP Deployer`,
-          content: uint8ArrayToBase64(first.bytes),
-          branch,
-        }),
-      }
-    );
+    // Check if the repository itself is completely empty
+    const commitsProbe = await fetch(`${baseRepoUrl}/commits?per_page=1`, { headers });
+    const repoIsEmpty = commitsProbe.status === 409 || commitsProbe.status === 404;
 
-    if (!initRes.ok) {
-      const errJson = (await initRes.json().catch(() => ({}))) as { message?: string };
-      throw new Error(
-        errJson.message ||
-          `Branch "${branch}" tidak ditemukan dan inisialisasi repositori gagal (${initRes.status}).`
+    if (repoIsEmpty) {
+      const first = selected[0];
+      const firstTargetPath = joinTargetPath(targetFolder, first.cleanPath);
+      const initRes = await fetch(
+        `${baseRepoUrl}/contents/${encodePathSegments(firstTargetPath)}`,
+        {
+          method: 'PUT',
+          headers,
+          body: JSON.stringify({
+            message: commitMessage || `chore: deploy ${first.cleanPath} via GitDrop`,
+            content: uint8ArrayToBase64(first.bytes),
+            branch,
+          }),
+        }
       );
+
+      if (!initRes.ok) {
+        const errJson = (await initRes.json().catch(() => ({}))) as { message?: string };
+        throw new Error(
+          errJson.message ||
+            `Gagal menginisialisasi branch "${branch}" (${initRes.status}).`
+        );
+      }
+
+      if (selected.length === 1) {
+        const initData = (await initRes.json()) as { commit?: { sha?: string; html_url?: string } };
+        const sha = initData.commit?.sha || '';
+        const urls = buildPublicUrls(owner, repo, branch, firstTargetPath);
+        return {
+          commitSha: sha,
+          commitUrl:
+            initData.commit?.html_url || `https://github.com/${owner}/${repo}/commit/${sha}`,
+          branch,
+          fileCount: 1,
+          deployedFiles: [{ path: firstTargetPath, size: first.size, ...urls }],
+        };
+      }
+
+      remainingEntries = selected.slice(1);
+      refRes = await fetch(`${baseRepoUrl}/git/ref/heads/${encodeURIComponent(branch)}`, {
+        headers,
+      });
+    } else {
+      // Repository already has commits, target branch doesn't exist yet -> create clean orphan branch
+      isNewBranch = true;
+    }
+  }
+
+  if (!isNewBranch) {
+    if (!refRes.ok) {
+      const errJson = (await refRes.json().catch(() => ({}))) as { message?: string };
+      throw new Error(errJson.message || `Gagal membaca ref branch (${refRes.status}).`);
     }
 
-    if (selected.length === 1) {
-      const initData = (await initRes.json()) as { commit?: { sha?: string; html_url?: string } };
-      const sha = initData.commit?.sha || '';
-      const urls = buildPublicUrls(owner, repo, branch, firstTargetPath);
-      return {
-        commitSha: sha,
-        commitUrl: initData.commit?.html_url || `https://github.com/${owner}/${repo}/commit/${sha}`,
-        branch,
-        fileCount: 1,
-        deployedFiles: [{ path: firstTargetPath, size: first.size, ...urls }],
-      };
+    const refJson = (await refRes.json()) as { object: { sha: string } };
+    parentCommitSha = refJson.object.sha;
+
+    // 2. Get parent commit tree SHA
+    const commitRes = await fetch(`${baseRepoUrl}/git/commits/${parentCommitSha}`, { headers });
+    if (!commitRes.ok) {
+      throw new Error(`Gagal membaca commit terakhir (${commitRes.status}).`);
     }
-
-    remainingEntries = selected.slice(1);
-    refRes = await fetch(`${baseRepoUrl}/git/ref/heads/${encodeURIComponent(branch)}`, {
-      headers,
-    });
+    const commitJson = (await commitRes.json()) as { tree: { sha: string } };
+    baseTreeSha = commitJson.tree.sha;
   }
-
-  if (!refRes.ok) {
-    const errJson = (await refRes.json().catch(() => ({}))) as { message?: string };
-    throw new Error(errJson.message || `Gagal membaca ref branch (${refRes.status}).`);
-  }
-
-  const refJson = (await refRes.json()) as { object: { sha: string } };
-  const parentCommitSha = refJson.object.sha;
-
-  // 2. Get parent commit tree SHA
-  const commitRes = await fetch(`${baseRepoUrl}/git/commits/${parentCommitSha}`, { headers });
-  if (!commitRes.ok) {
-    throw new Error(`Gagal membaca commit terakhir (${commitRes.status}).`);
-  }
-  const commitJson = (await commitRes.json()) as { tree: { sha: string } };
-  const baseTreeSha = commitJson.tree.sha;
 
   // 3. Create Git blobs in small concurrent batches
   const blobResults: Array<{ path: string; sha: string; size: number }> = [];
@@ -294,14 +308,13 @@ export async function deployUnpackedZipToGitHub(params: {
     sha: b.sha,
   }));
 
-  if (mode === 'merge') {
+  if (isNewBranch || !baseTreeSha || mode === 'replace-all') {
     treePayload = {
-      base_tree: baseTreeSha,
       tree: newBlobNodes,
     };
-  } else if (mode === 'replace-all') {
-    // Omitting base_tree replaces the entire branch tree with ONLY the ZIP files
+  } else if (mode === 'merge') {
     treePayload = {
+      base_tree: baseTreeSha,
       tree: newBlobNodes,
     };
   } else {
@@ -358,9 +371,9 @@ export async function deployUnpackedZipToGitHub(params: {
     headers,
     body: JSON.stringify({
       message:
-        commitMessage.trim() || `chore: deploy ${selected.length} files from ZIP via GitDrop`,
+        commitMessage.trim() || `chore: deploy ${selected.length} files via GitDrop`,
       tree: createTreeJson.sha,
-      parents: [parentCommitSha],
+      parents: parentCommitSha ? [parentCommitSha] : [],
     }),
   });
   if (!createCommitRes.ok) {
@@ -369,7 +382,7 @@ export async function deployUnpackedZipToGitHub(params: {
   }
   const newCommitJson = (await createCommitRes.json()) as { sha: string; html_url?: string };
 
-  // 6. Update branch ref
+  // 6. Create or update branch ref
   onProgress?.({
     phase: 'ref',
     completed: remainingEntries.length,
@@ -377,14 +390,23 @@ export async function deployUnpackedZipToGitHub(params: {
     message: `Memperbarui branch "${branch}"...`,
   });
 
-  const updateRefRes = await fetch(`${baseRepoUrl}/git/refs/heads/${encodeURIComponent(branch)}`, {
-    method: 'PATCH',
-    headers,
-    body: JSON.stringify({
-      sha: newCommitJson.sha,
-      force: false,
-    }),
-  });
+  const updateRefRes = isNewBranch
+    ? await fetch(`${baseRepoUrl}/git/refs`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          ref: `refs/heads/${branch}`,
+          sha: newCommitJson.sha,
+        }),
+      })
+    : await fetch(`${baseRepoUrl}/git/refs/heads/${encodeURIComponent(branch)}`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({
+          sha: newCommitJson.sha,
+          force: false,
+        }),
+      });
   if (!updateRefRes.ok) {
     const errJson = (await updateRefRes.json().catch(() => ({}))) as { message?: string };
     throw new Error(

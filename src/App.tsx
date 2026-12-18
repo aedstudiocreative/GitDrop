@@ -6,6 +6,7 @@ import {
   Clock,
   CloudUpload,
   FileArchive,
+  Globe,
   History,
   Info,
   LogOut,
@@ -23,6 +24,7 @@ import { FilePreviewModal, type PreviewTarget } from './components/FilePreviewMo
 import { HistoryPanel } from './components/HistoryPanel';
 import { AboutPanel, GuidePanel, PrivacyPanel } from './components/InfoPanels';
 import { OfflineQueuePanel } from './components/OfflineQueuePanel';
+import { PagesDeployerPanel } from './components/PagesDeployerPanel';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { SettingsPanel } from './components/SettingsPanel';
 import { UploadWorkspace } from './components/UploadWorkspace';
@@ -425,6 +427,7 @@ export default function App() {
     () => [
       { id: 'upload', label: 'Unggah File', icon: CloudUpload },
       { id: 'zip-deploy', label: 'ZIP Deployer', icon: FileArchive },
+      { id: 'pages-deploy', label: 'Pages Deployer', icon: Globe },
       { id: 'history', label: 'Riwayat Unggahan', icon: History, count: history.length },
       { id: 'queue', label: 'Antrean Offline', icon: Clock, count: queue.length },
       { id: 'settings', label: 'Pengaturan Token', icon: Settings },
@@ -760,6 +763,15 @@ export default function App() {
 
             {activeTab === 'zip-deploy' && (
               <ZipDeployerPanel
+                config={config}
+                isOnline={isOnline}
+                onPreviewFile={(file) => setPreviewTarget({ kind: 'file', file })}
+                onOpenSettings={() => setActiveTab('settings')}
+              />
+            )}
+
+            {activeTab === 'pages-deploy' && (
+              <PagesDeployerPanel
                 config={config}
                 isOnline={isOnline}
                 onPreviewFile={(file) => setPreviewTarget({ kind: 'file', file })}

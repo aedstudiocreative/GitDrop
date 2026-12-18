@@ -17,6 +17,10 @@ export const AboutPanel: React.FC<InfoActionProps> = ({ onGoToUpload }) => {
       desc: 'Ekstrak arsip .zip langsung di browser dan kirim seluruh struktur folder ke repositori GitHub dalam satu commit atomik.',
     },
     {
+      title: 'GitHub Pages Deployer',
+      desc: 'Publikasikan website statis atau hasil build (HTML/CSS/JS, folder dist/build, maupun arsip .zip) langsung ke GitHub Pages dari browser lengkap dengan branch gh-pages atau /docs, .nojekyll, fallback SPA 404.html, custom domain CNAME, dan pemantauan status build.',
+    },
+    {
       title: 'Enkripsi Lokal AES-256-GCM & Hash SHA-256',
       desc: 'Amankan file sensitif di browser dengan derivasi kunci PBKDF2-SHA256 sebelum dikirim ke repositori, lengkap dengan verifikasi integritas SHA-256.',
     },
@@ -46,10 +50,10 @@ export const AboutPanel: React.FC<InfoActionProps> = ({ onGoToUpload }) => {
           <Info className="mt-0.5 h-5 w-5 shrink-0 text-blue-600 dark:text-blue-400" />
           <div className="space-y-2">
             <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-              GitDrop — Pengunggah File &amp; ZIP Deployer GitHub
+              GitDrop — Pengunggah File, ZIP &amp; Pages Deployer GitHub
             </h2>
             <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-              GitDrop adalah utilitas web ringan yang dirancang oleh Aed Studio Creative untuk mempermudah pengembang, desainer, dan penulis teknis mengunggah aset ke repositori GitHub secara aman tanpa server perantara.
+              GitDrop adalah utilitas web ringan yang dirancang oleh Aed Studio Creative untuk mempermudah pengembang, desainer, dan penulis teknis mengunggah aset maupun mempublikasikan situs statis ke repositori dan GitHub Pages secara aman tanpa server perantara.
             </p>
           </div>
         </div>
@@ -153,7 +157,7 @@ export const GuidePanel: React.FC<InfoActionProps> = ({ onGoToUpload, onGoToSett
     {
       num: '01.',
       title: 'Siapkan Token Akses & Repositori GitHub',
-      desc: 'Buka menu Pengaturan Token, masukkan GitHub Personal Access Token (izin repo atau Contents: Read & Write), isi nama Pemilik, Repositori, Branch, dan Folder tujuan. Gunakan tombol Verifikasi Koneksi untuk memastikan akses tulis aktif. Gunakan repositori Publik bila ingin link CDN dapat diakses bebas.',
+      desc: 'Buka menu Pengaturan Token, masukkan GitHub Personal Access Token (izin repo pada Classic PAT, atau Contents: Read & Write serta Pages: Read & Write untuk Fine-grained Token), lalu isi Pemilik, Repositori, Branch, dan Folder tujuan. Gunakan tombol Verifikasi Koneksi untuk memastikan akses tulis aktif.',
     },
     {
       num: '02.',
@@ -167,11 +171,16 @@ export const GuidePanel: React.FC<InfoActionProps> = ({ onGoToUpload, onGoToSett
     },
     {
       num: '04.',
+      title: 'Publikasikan Website via GitHub Pages Deployer',
+      desc: 'Buka menu Pages Deployer untuk menerbitkan situs statis langsung ke GitHub Pages. Pilih atau jatuhkan file .zip, folder hasil build (seperti dist atau build), maupun file HTML/CSS/JS statis. Atur target branch (gh-pages pada root / atau branch utama pada /docs), aktifkan opsi .nojekyll, fallback SPA 404.html, dan custom domain CNAME bila diperlukan, lalu klik Deploy ke GitHub Pages dan pantau status build hingga URL aktif.',
+    },
+    {
+      num: '05.',
       title: 'Salin Link Publik & Pratinjau File',
       desc: 'Setelah unggahan selesai, salin Direct Raw URL, jsDelivr CDN, Markdown, HTML, cURL, atau hash integritas SHA-256. Klik Pratinjau pada item mana saja untuk melihat gambar, teks/kode, PDF, media, atau mendekripsi file .enc secara lokal dengan memasukkan sandinya.',
     },
     {
-      num: '05.',
+      num: '06.',
       title: 'Gunakan Mode Offline & Sinkronisasi Otomatis',
       desc: 'Aktifkan sakelar Mode Offline di pojok kanan atas (atau saat jaringan terputus) untuk tetap memproses dan menjadwalkan file ke Antrean Offline (IndexedDB). Begitu koneksi kembali aktif, seluruh antrean akan otomatis diunggah ke GitHub.',
     },
@@ -184,7 +193,7 @@ export const GuidePanel: React.FC<InfoActionProps> = ({ onGoToUpload, onGoToSett
           Cara Penggunaan
         </h1>
         <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-          Panduan singkat dari konfigurasi awal hingga sinkronisasi offline.
+          Panduan lengkap dari konfigurasi token, deploy ZIP &amp; Pages, hingga sinkronisasi offline.
         </p>
       </div>
 
@@ -192,7 +201,7 @@ export const GuidePanel: React.FC<InfoActionProps> = ({ onGoToUpload, onGoToSett
         <div className="flex items-center gap-2.5 pb-4 border-b border-slate-200 dark:border-slate-800">
           <BookOpen className="h-5 w-5 text-blue-600 dark:text-blue-400" />
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            Alur Kerja 5 Langkah
+            Alur Kerja 6 Langkah
           </h2>
         </div>
 

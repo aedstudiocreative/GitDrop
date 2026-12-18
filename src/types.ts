@@ -3,6 +3,7 @@ export type CompressionFormat = 'none' | 'gzip' | 'zip';
 export type WorkspaceTab =
   | 'upload'
   | 'zip-deploy'
+  | 'pages-deploy'
   | 'history'
   | 'queue'
   | 'settings'
