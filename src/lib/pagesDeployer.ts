@@ -148,8 +148,14 @@ export async function configureGitHubPages(params: {
 
     if (!createRes.ok) {
       const err = (await createRes.json().catch(() => ({}))) as { message?: string };
+      const msg = err.message || '';
+      if (createRes.status === 403 || /resource not accessible/i.test(msg)) {
+        throw new Error(
+          `Akses GitHub Pages ditolak (${msg || '403'}). Pastikan token memiliki izin Pages: Read and write (Fine-grained PAT) atau scope "repo" (Classic PAT).`
+        );
+      }
       throw new Error(
-        err.message ||
+        msg ||
           `Gagal mengaktifkan GitHub Pages (${createRes.status}). Pastikan repositori bersifat Publik atau mendukung Pages.`
       );
     }
@@ -183,11 +189,40 @@ export async function configureGitHubPages(params: {
 
     if (!updateRes.ok) {
       const err = (await updateRes.json().catch(() => ({}))) as { message?: string };
-      throw new Error(err.message || `Gagal memperbarui sumber GitHub Pages (${updateRes.status}).`);
+      const msg = err.message || '';
+      if (updateRes.status === 403 || /resource not accessible/i.test(msg)) {
+        throw new Error(
+          `Gagal memperbarui GitHub Pages (${msg || '403'}). Pastikan token memiliki izin Pages: Read and write.`
+        );
+      }
+      throw new Error(msg || `Gagal memperbarui sumber GitHub Pages (${updateRes.status}).`);
     }
   }
 
   return fetchGitHubPagesStatus(config);
+}
+
+export async function disableGitHubPages(config: GitHubConfig): Promise<void> {
+  const token = config.token.trim();
+  const owner = config.owner.trim();
+  const repo = config.repo.trim();
+
+  if (!token || !owner || !repo) {
+    throw new Error('Konfigurasi Token & Repositori GitHub belum lengkap.');
+  }
+
+  const res = await fetch(
+    `${GITHUB_API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pages`,
+    {
+      method: 'DELETE',
+      headers: buildHeaders(token),
+    }
+  );
+
+  if (!res.ok && res.status !== 404) {
+    const err = (await res.json().catch(() => ({}))) as { message?: string };
+    throw new Error(err.message || `Gagal menonaktifkan GitHub Pages (${res.status}).`);
+  }
 }
 
 export async function deployToGitHubPages(params: {

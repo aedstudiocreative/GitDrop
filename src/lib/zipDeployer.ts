@@ -32,6 +32,25 @@ function isJunkPath(path: string): boolean {
   );
 }
 
+export function isWorkflowPath(path: string): boolean {
+  const normalized = path.replace(/^\/+/, '').replace(/\\/g, '/').toLowerCase();
+  return normalized.startsWith('.github/workflows/');
+}
+
+function formatGitHubWriteError(rawMessage: string | undefined, status: number, includesWorkflows: boolean): string {
+  const base = rawMessage || `HTTP ${status}`;
+  if (
+    status === 403 ||
+    /resource not accessible by personal access token/i.test(base)
+  ) {
+    if (includesWorkflows) {
+      return `${base}. Paket berisi file di ".github/workflows/" — aktifkan izin Workflows: Read and write (Fine-grained PAT) atau centang scope "workflow" (Classic PAT), atau hilangkan centang file workflow sebelum deploy.`;
+    }
+    return `${base}. Pastikan token memiliki izin Contents: Read and write (Fine-grained PAT) atau scope "repo" (Classic PAT) dan memiliki akses ke repositori tujuan.`;
+  }
+  return base;
+}
+
 export async function unpackZipFile(
   file: File,
   options: { ignoreJunk: boolean; stripRootFolder: boolean }
@@ -158,6 +177,9 @@ export async function deployUnpackedZipToGitHub(params: {
 
   const headers = buildHeaders(token);
   const baseRepoUrl = `${GITHUB_API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+  const includesWorkflows = selected.some((e) =>
+    isWorkflowPath(joinTargetPath(targetFolder, e.cleanPath))
+  );
 
   onProgress?.({
     phase: 'preparing',
@@ -200,8 +222,11 @@ export async function deployUnpackedZipToGitHub(params: {
       if (!initRes.ok) {
         const errJson = (await initRes.json().catch(() => ({}))) as { message?: string };
         throw new Error(
-          errJson.message ||
-            `Gagal menginisialisasi branch "${branch}" (${initRes.status}).`
+          `Gagal menginisialisasi branch "${branch}": ${formatGitHubWriteError(
+            errJson.message,
+            initRes.status,
+            isWorkflowPath(firstTargetPath)
+          )}`
         );
       }
 
@@ -268,7 +293,11 @@ export async function deployUnpackedZipToGitHub(params: {
         if (!blobRes.ok) {
           const errJson = (await blobRes.json().catch(() => ({}))) as { message?: string };
           throw new Error(
-            `Gagal mengunggah blob "${repoPath}": ${errJson.message || blobRes.status}`
+            `Gagal mengunggah blob "${repoPath}": ${formatGitHubWriteError(
+              errJson.message,
+              blobRes.status,
+              isWorkflowPath(repoPath)
+            )}`
           );
         }
         const blobJson = (await blobRes.json()) as { sha: string };
@@ -354,7 +383,13 @@ export async function deployUnpackedZipToGitHub(params: {
   });
   if (!createTreeRes.ok) {
     const errJson = (await createTreeRes.json().catch(() => ({}))) as { message?: string };
-    throw new Error(`Gagal membuat Git tree: ${errJson.message || createTreeRes.status}`);
+    throw new Error(
+      `Gagal membuat Git tree: ${formatGitHubWriteError(
+        errJson.message,
+        createTreeRes.status,
+        includesWorkflows
+      )}`
+    );
   }
   const createTreeJson = (await createTreeRes.json()) as { sha: string };
 
@@ -378,7 +413,13 @@ export async function deployUnpackedZipToGitHub(params: {
   });
   if (!createCommitRes.ok) {
     const errJson = (await createCommitRes.json().catch(() => ({}))) as { message?: string };
-    throw new Error(`Gagal membuat commit: ${errJson.message || createCommitRes.status}`);
+    throw new Error(
+      `Gagal membuat commit: ${formatGitHubWriteError(
+        errJson.message,
+        createCommitRes.status,
+        includesWorkflows
+      )}`
+    );
   }
   const newCommitJson = (await createCommitRes.json()) as { sha: string; html_url?: string };
 
@@ -410,7 +451,11 @@ export async function deployUnpackedZipToGitHub(params: {
   if (!updateRefRes.ok) {
     const errJson = (await updateRefRes.json().catch(() => ({}))) as { message?: string };
     throw new Error(
-      `Gagal memperbarui pointer branch "${branch}": ${errJson.message || updateRefRes.status}`
+      `Gagal memperbarui pointer branch "${branch}": ${formatGitHubWriteError(
+        errJson.message,
+        updateRefRes.status,
+        includesWorkflows
+      )}`
     );
   }
 

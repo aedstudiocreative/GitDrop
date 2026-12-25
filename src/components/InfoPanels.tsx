@@ -13,6 +13,10 @@ export const AboutPanel: React.FC<InfoActionProps> = ({ onGoToUpload }) => {
       desc: 'Unggah banyak file sekaligus atau tempel langsung dari clipboard untuk mendapatkan tautan Raw GitHub, jsDelivr CDN, Markdown, HTML, dan perintah cURL.',
     },
     {
+      title: 'Manajer Repositori, Branch & Editor File',
+      desc: 'Buat repositori baru (akun pribadi atau organisasi), ubah deskripsi dan visibilitas, kelola branch, jelajahi folder, serta buat atau edit file teks seperti README.md dan index.html langsung dari aplikasi.',
+    },
+    {
       title: 'GitHub ZIP Deployer',
       desc: 'Ekstrak arsip .zip langsung di browser dan kirim seluruh struktur folder ke repositori GitHub dalam satu commit atomik.',
     },
@@ -157,32 +161,32 @@ export const GuidePanel: React.FC<InfoActionProps> = ({ onGoToUpload, onGoToSett
     {
       num: '01.',
       title: 'Siapkan Token Akses & Repositori GitHub',
-      desc: 'Buka menu Pengaturan Token, masukkan GitHub Personal Access Token (izin repo pada Classic PAT, atau Contents: Read & Write serta Pages: Read & Write untuk Fine-grained Token), lalu isi Pemilik, Repositori, Branch, dan Folder tujuan. Gunakan tombol Verifikasi Koneksi untuk memastikan akses tulis aktif.',
+      desc: 'Buka menu Pengaturan Token, masukkan GitHub Personal Access Token (Classic PAT: repo, tambah workflow untuk file .github/workflows/ & delete_repo untuk hapus repo; atau Fine-grained PAT: Contents, Pages, Workflows, dan Administration sesuai kebutuhan). Gunakan tombol Verifikasi Koneksi untuk memastikan akses tulis aktif.',
     },
     {
       num: '02.',
+      title: 'Buat & Kelola Repositori di Menu Repositori',
+      desc: 'Buka menu Repositori untuk membuat repositori baru (Publik atau Privat, lengkap dengan README, .gitignore, dan lisensi), mengedit deskripsi/visibilitas, membuat atau menghapus branch, serta menjelajahi dan mengedit file teks secara langsung.',
+    },
+    {
+      num: '03.',
       title: 'Unggah File dengan Drag-and-Drop atau Tempel',
       desc: 'Masuk ke menu Unggah File, seret file ke area unggah atau tempel gambar dengan Ctrl+V. Atur opsi Optimasi Gambar (WebP/EXIF clean), Kompresi Otomatis (Gzip/ZIP), serta Enkripsi Lokal AES-256 jika diperlukan. Untuk banyak file sekaligus, Anda juga dapat menekan Gabung Jadi 1 ZIP.',
     },
     {
-      num: '03.',
-      title: 'Deploy Paket Proyek via GitHub ZIP Deployer',
-      desc: 'Buka menu ZIP Deployer untuk mengunggah file .zip berisi banyak file dan folder. Pilih mode deploy (Gabung / Timpa, Sinkron Folder, atau Ganti Semua Branch), periksa daftar file, lalu tekan Push ke GitHub untuk mengirim semuanya dalam satu commit atomik.',
-    },
-    {
       num: '04.',
-      title: 'Publikasikan Website via GitHub Pages Deployer',
-      desc: 'Buka menu Pages Deployer untuk menerbitkan situs statis langsung ke GitHub Pages. Pilih atau jatuhkan file .zip, folder hasil build (seperti dist atau build), maupun file HTML/CSS/JS statis. Atur target branch (gh-pages pada root / atau branch utama pada /docs), aktifkan opsi .nojekyll, fallback SPA 404.html, dan custom domain CNAME bila diperlukan, lalu klik Deploy ke GitHub Pages dan pantau status build hingga URL aktif.',
+      title: 'Deploy Paket Proyek via GitHub ZIP Deployer',
+      desc: 'Buka menu ZIP Deployer untuk mengunggah file .zip berisi banyak file dan folder. Pilih mode deploy (Gabung / Timpa, Sinkron Folder, atau Ganti Semua Branch), periksa daftar file (termasuk opsi melepas centang .github/workflows/), lalu tekan Push ke GitHub.',
     },
     {
       num: '05.',
-      title: 'Salin Link Publik & Pratinjau File',
-      desc: 'Setelah unggahan selesai, salin Direct Raw URL, jsDelivr CDN, Markdown, HTML, cURL, atau hash integritas SHA-256. Klik Pratinjau pada item mana saja untuk melihat gambar, teks/kode, PDF, media, atau mendekripsi file .enc secara lokal dengan memasukkan sandinya.',
+      title: 'Publikasikan Website via GitHub Pages Deployer',
+      desc: 'Buka menu Pages Deployer untuk menerbitkan situs statis langsung ke GitHub Pages. Pilih atau jatuhkan file .zip, folder hasil build (seperti dist atau build), maupun file HTML/CSS/JS statis. Atur target branch (gh-pages pada root / atau branch utama pada /docs), aktifkan opsi .nojekyll, fallback SPA 404.html, dan custom domain CNAME bila diperlukan, lalu klik Deploy ke GitHub Pages.',
     },
     {
       num: '06.',
-      title: 'Gunakan Mode Offline & Sinkronisasi Otomatis',
-      desc: 'Aktifkan sakelar Mode Offline di pojok kanan atas (atau saat jaringan terputus) untuk tetap memproses dan menjadwalkan file ke Antrean Offline (IndexedDB). Begitu koneksi kembali aktif, seluruh antrean akan otomatis diunggah ke GitHub.',
+      title: 'Salin Link Publik, Pratinjau & Mode Offline',
+      desc: 'Salin Direct Raw URL, jsDelivr CDN, Markdown, HTML, cURL, atau hash SHA-256, dan klik Pratinjau untuk melihat/mendekripsi file .enc. Aktifkan sakelar Mode Offline di pojok kanan atas untuk menjadwalkan unggahan ke IndexedDB yang otomatis tersinkronisasi saat kembali online.',
     },
   ];
 

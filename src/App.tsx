@@ -6,6 +6,7 @@ import {
   Clock,
   CloudUpload,
   FileArchive,
+  FolderGit2,
   Globe,
   History,
   Info,
@@ -26,6 +27,7 @@ import { AboutPanel, GuidePanel, PrivacyPanel } from './components/InfoPanels';
 import { OfflineQueuePanel } from './components/OfflineQueuePanel';
 import { PagesDeployerPanel } from './components/PagesDeployerPanel';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import { RepositoriesPanel } from './components/RepositoriesPanel';
 import { SettingsPanel } from './components/SettingsPanel';
 import { UploadWorkspace } from './components/UploadWorkspace';
 import { ZipDeployerPanel } from './components/ZipDeployerPanel';
@@ -292,7 +294,17 @@ export default function App() {
         );
       }
     },
-    [config, isOnline, passphrase, persistHistory, prefs.skipIfLarger]
+    [
+      config,
+      isOnline,
+      passphrase,
+      persistHistory,
+      prefs.skipIfLarger,
+      prefs.imageOptimizeEnabled,
+      prefs.imageMaxDimension,
+      prefs.imageQuality,
+      prefs.imageConvertWebp,
+    ]
   );
 
   const handleUploadSingle = useCallback(
@@ -426,6 +438,7 @@ export default function App() {
   }> = useMemo(
     () => [
       { id: 'upload', label: 'Unggah File', icon: CloudUpload },
+      { id: 'repos', label: 'Repositori', icon: FolderGit2 },
       { id: 'zip-deploy', label: 'ZIP Deployer', icon: FileArchive },
       { id: 'pages-deploy', label: 'Pages Deployer', icon: Globe },
       { id: 'history', label: 'Riwayat Unggahan', icon: History, count: history.length },
@@ -758,6 +771,15 @@ export default function App() {
                 onPreviewFile={(file) => setPreviewTarget({ kind: 'file', file })}
                 onPreviewHistory={(item) => setPreviewTarget({ kind: 'history', item })}
                 onOpenSettings={() => setActiveTab('settings')}
+              />
+            )}
+
+            {activeTab === 'repos' && (
+              <RepositoriesPanel
+                config={config}
+                isOnline={isOnline}
+                onSelectConfig={(patch) => handleSaveConfig({ ...config, ...patch })}
+                onNavigateTab={(tab) => setActiveTab(tab)}
               />
             )}
 

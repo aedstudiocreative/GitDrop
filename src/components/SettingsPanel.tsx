@@ -35,6 +35,10 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const [showToken, setShowToken] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
 
+  useEffect(() => {
+    setDraft(config);
+  }, [config]);
+
   const [verifying, setVerifying] = useState(false);
   const [verifyError, setVerifyError] = useState<string | null>(null);
   const [verifiedUser, setVerifiedUser] = useState<GitHubUserInfo | null>(null);
@@ -115,9 +119,15 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const handleFetchRepos = async () => {
     if (!isOnline || !draft.token.trim()) return;
     setLoadingRepos(true);
+    setVerifyError(null);
     try {
       const list = await listUserRepositories(draft.token);
       setRepos(list);
+      if (list.length === 0) {
+        setVerifyError('Tidak ada repositori yang ditemukan untuk token ini.');
+      }
+    } catch (err) {
+      setVerifyError(err instanceof Error ? err.message : 'Gagal memuat daftar repositori.');
     } finally {
       setLoadingRepos(false);
     }
@@ -241,9 +251,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 {showToken ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </div>
-            <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-              Butuh izin <code className="font-mono text-slate-700 dark:text-slate-300">repo</code> (Classic PAT) atau{' '}
-              <code className="font-mono text-slate-700 dark:text-slate-300">Contents: Read &amp; Write</code> (Fine-grained PAT). Token hanya disimpan lokal di browser Anda.
+            <p className="mt-1.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+              <strong>Classic PAT:</strong> centang <code className="font-mono text-slate-700 dark:text-slate-300">repo</code> (+ <code className="font-mono text-slate-700 dark:text-slate-300">workflow</code> jika push <code className="font-mono">.github/workflows/</code>, + <code className="font-mono text-slate-700 dark:text-slate-300">delete_repo</code> untuk hapus repo).{' '}
+              <strong>Fine-grained PAT:</strong> <code className="font-mono text-slate-700 dark:text-slate-300">Contents</code>, <code className="font-mono text-slate-700 dark:text-slate-300">Pages</code>, <code className="font-mono text-slate-700 dark:text-slate-300">Workflows</code>, dan <code className="font-mono text-slate-700 dark:text-slate-300">Administration</code> (Read &amp; Write sesuai fitur). Token hanya disimpan lokal di browser Anda.
             </p>
           </div>
 

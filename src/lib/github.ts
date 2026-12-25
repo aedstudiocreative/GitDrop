@@ -1,4 +1,12 @@
-import type { GitHubConfig, GitHubRepoInfo, GitHubUserInfo } from '../types';
+import type {
+  DetailedGitHubRepo,
+  GitHubBranchInfo,
+  GitHubConfig,
+  GitHubContentItem,
+  GitHubOrgInfo,
+  GitHubRepoInfo,
+  GitHubUserInfo,
+} from '../types';
 
 const GITHUB_API = 'https://api.github.com';
 
@@ -126,25 +134,441 @@ export async function verifyGitHubConnection(
 export async function listUserRepositories(
   token: string
 ): Promise<Array<{ full_name: string; owner: string; name: string; default_branch: string; private: boolean }>> {
-  if (!token.trim()) return [];
-  const res = await fetch(`${GITHUB_API}/user/repos?sort=updated&per_page=30&affiliation=owner,collaborator`, {
-    headers: buildHeaders(token),
-  });
-  if (!res.ok) return [];
-  const data = (await res.json()) as Array<{
-    full_name: string;
-    owner: { login: string };
-    name: string;
-    default_branch: string;
-    private: boolean;
-  }>;
-  return data.map((r) => ({
+  const detailed = await fetchDetailedRepositories(token);
+  return detailed.map((r) => ({
     full_name: r.full_name,
-    owner: r.owner.login,
+    owner: r.owner,
     name: r.name,
     default_branch: r.default_branch,
     private: r.private,
   }));
+}
+
+export async function fetchDetailedRepositories(
+  token: string
+): Promise<DetailedGitHubRepo[]> {
+  if (!token.trim()) {
+    throw new Error('Personal Access Token GitHub belum diisi.');
+  }
+  const res = await fetch(
+    `${GITHUB_API}/user/repos?sort=updated&per_page=100&affiliation=owner,collaborator,organization_member`,
+    { headers: buildHeaders(token) }
+  );
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { message?: string };
+    if (res.status === 401) {
+      throw new Error('Token GitHub tidak valid atau telah kedaluwarsa (401 Unauthorized).');
+    }
+    throw new Error(err.message || `Gagal memuat daftar repositori (${res.status}).`);
+  }
+  const data = (await res.json()) as Array<{
+    id: number;
+    name: string;
+    full_name: string;
+    owner: { login: string; avatar_url: string };
+    private: boolean;
+    description: string | null;
+    homepage: string | null;
+    html_url: string;
+    default_branch: string;
+    language: string | null;
+    stargazers_count: number;
+    forks_count: number;
+    size: number;
+    archived: boolean;
+    has_pages: boolean;
+    updated_at: string;
+    pushed_at: string | null;
+    permissions?: { push?: boolean; admin?: boolean };
+  }>;
+  return data.map((r) => ({
+    id: r.id,
+    name: r.name,
+    full_name: r.full_name,
+    owner: r.owner.login,
+    owner_avatar: r.owner.avatar_url,
+    private: r.private,
+    description: r.description,
+    homepage: r.homepage,
+    html_url: r.html_url,
+    default_branch: r.default_branch || 'main',
+    language: r.language,
+    stargazers_count: r.stargazers_count,
+    forks_count: r.forks_count,
+    size: r.size,
+    archived: r.archived,
+    has_pages: r.has_pages,
+    updated_at: r.updated_at,
+    pushed_at: r.pushed_at,
+    permissions: r.permissions,
+  }));
+}
+
+export async function fetchUserOrganizations(token: string): Promise<GitHubOrgInfo[]> {
+  if (!token.trim()) return [];
+  const res = await fetch(`${GITHUB_API}/user/orgs?per_page=50`, {
+    headers: buildHeaders(token),
+  });
+  if (!res.ok) return [];
+  const data = (await res.json()) as Array<{ login: string; avatar_url: string }>;
+  return data.map((o) => ({ login: o.login, avatar_url: o.avatar_url }));
+}
+
+export interface CreateRepoOptions {
+  name: string;
+  description?: string;
+  homepage?: string;
+  isPrivate: boolean;
+  autoInit: boolean;
+  gitignoreTemplate?: string;
+  licenseTemplate?: string;
+  ownerOrg?: string; // empty = personal account
+}
+
+export async function createGitHubRepository(
+  token: string,
+  options: CreateRepoOptions
+): Promise<DetailedGitHubRepo> {
+  const cleanToken = token.trim();
+  const cleanName = options.name.trim();
+  if (!cleanToken) throw new Error('Token GitHub wajib diisi.');
+  if (!cleanName) throw new Error('Nama repositori wajib diisi.');
+
+  const endpoint = options.ownerOrg?.trim()
+    ? `${GITHUB_API}/orgs/${encodeURIComponent(options.ownerOrg.trim())}/repos`
+    : `${GITHUB_API}/user/repos`;
+
+  const body: Record<string, unknown> = {
+    name: cleanName,
+    private: options.isPrivate,
+    auto_init: options.autoInit,
+  };
+  if (options.description?.trim()) body.description = options.description.trim();
+  if (options.homepage?.trim()) body.homepage = options.homepage.trim();
+  if (options.gitignoreTemplate?.trim()) body.gitignore_template = options.gitignoreTemplate.trim();
+  if (options.licenseTemplate?.trim()) body.license_template = options.licenseTemplate.trim();
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      ...buildHeaders(cleanToken),
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as {
+      message?: string;
+      errors?: Array<{ message?: string }>;
+    };
+    const detail = err.errors?.map((e) => e.message).filter(Boolean).join(', ');
+    const msg = detail ? `${err.message}: ${detail}` : err.message || `HTTP ${res.status}`;
+    if (res.status === 403 || /resource not accessible/i.test(msg)) {
+      throw new Error(
+        `Tidak diizinkan membuat repositori (${msg}). Gunakan Classic PAT dengan scope "repo", atau Fine-grained PAT dengan izin Administration: Read and write.`
+      );
+    }
+    throw new Error(`Gagal membuat repositori: ${msg}`);
+  }
+
+  const r = (await res.json()) as {
+    id: number;
+    name: string;
+    full_name: string;
+    owner: { login: string; avatar_url: string };
+    private: boolean;
+    description: string | null;
+    homepage: string | null;
+    html_url: string;
+    default_branch: string;
+    language: string | null;
+    stargazers_count: number;
+    forks_count: number;
+    size: number;
+    archived: boolean;
+    has_pages: boolean;
+    updated_at: string;
+    pushed_at: string | null;
+    permissions?: { push?: boolean; admin?: boolean };
+  };
+
+  return {
+    id: r.id,
+    name: r.name,
+    full_name: r.full_name,
+    owner: r.owner.login,
+    owner_avatar: r.owner.avatar_url,
+    private: r.private,
+    description: r.description,
+    homepage: r.homepage,
+    html_url: r.html_url,
+    default_branch: r.default_branch || 'main',
+    language: r.language,
+    stargazers_count: r.stargazers_count,
+    forks_count: r.forks_count,
+    size: r.size,
+    archived: r.archived,
+    has_pages: r.has_pages,
+    updated_at: r.updated_at,
+    pushed_at: r.pushed_at,
+    permissions: r.permissions,
+  };
+}
+
+export async function updateGitHubRepository(
+  token: string,
+  owner: string,
+  repo: string,
+  patch: {
+    description?: string;
+    homepage?: string;
+    private?: boolean;
+    default_branch?: string;
+    archived?: boolean;
+  }
+): Promise<DetailedGitHubRepo> {
+  const res = await fetch(
+    `${GITHUB_API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`,
+    {
+      method: 'PATCH',
+      headers: {
+        ...buildHeaders(token),
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(patch),
+    }
+  );
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { message?: string };
+    const msg = err.message || `HTTP ${res.status}`;
+    if (res.status === 403 || /resource not accessible/i.test(msg)) {
+      throw new Error(
+        `Tidak diizinkan mengubah pengaturan repositori (${msg}). Perlu izin Administration: Read and write (Fine-grained) atau scope "repo" (Classic).`
+      );
+    }
+    throw new Error(`Gagal memperbarui repositori: ${msg}`);
+  }
+  const r = (await res.json()) as {
+    id: number;
+    name: string;
+    full_name: string;
+    owner: { login: string; avatar_url: string };
+    private: boolean;
+    description: string | null;
+    homepage: string | null;
+    html_url: string;
+    default_branch: string;
+    language: string | null;
+    stargazers_count: number;
+    forks_count: number;
+    size: number;
+    archived: boolean;
+    has_pages: boolean;
+    updated_at: string;
+    pushed_at: string | null;
+    permissions?: { push?: boolean; admin?: boolean };
+  };
+  return {
+    id: r.id,
+    name: r.name,
+    full_name: r.full_name,
+    owner: r.owner.login,
+    owner_avatar: r.owner.avatar_url,
+    private: r.private,
+    description: r.description,
+    homepage: r.homepage,
+    html_url: r.html_url,
+    default_branch: r.default_branch || 'main',
+    language: r.language,
+    stargazers_count: r.stargazers_count,
+    forks_count: r.forks_count,
+    size: r.size,
+    archived: r.archived,
+    has_pages: r.has_pages,
+    updated_at: r.updated_at,
+    pushed_at: r.pushed_at,
+    permissions: r.permissions,
+  };
+}
+
+export async function deleteGitHubRepository(
+  token: string,
+  owner: string,
+  repo: string
+): Promise<void> {
+  const res = await fetch(
+    `${GITHUB_API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`,
+    {
+      method: 'DELETE',
+      headers: buildHeaders(token),
+    }
+  );
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { message?: string };
+    const msg = err.message || `HTTP ${res.status}`;
+    if (res.status === 403 || /resource not accessible/i.test(msg)) {
+      throw new Error(
+        `Tidak diizinkan menghapus repositori (${msg}). Aktifkan scope "delete_repo" pada Classic PAT atau izin Administration: Read and write.`
+      );
+    }
+    throw new Error(`Gagal menghapus repositori: ${msg}`);
+  }
+}
+
+export async function fetchRepoBranches(
+  token: string,
+  owner: string,
+  repo: string
+): Promise<GitHubBranchInfo[]> {
+  const res = await fetch(
+    `${GITHUB_API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/branches?per_page=100`,
+    { headers: buildHeaders(token) }
+  );
+  if (!res.ok) {
+    if (res.status === 404 || res.status === 409) return [];
+    const err = (await res.json().catch(() => ({}))) as { message?: string };
+    throw new Error(err.message || `Gagal memuat daftar branch (${res.status}).`);
+  }
+  const data = (await res.json()) as Array<{
+    name: string;
+    protected: boolean;
+    commit: { sha: string };
+  }>;
+  return data.map((b) => ({
+    name: b.name,
+    protected: Boolean(b.protected),
+    sha: b.commit.sha,
+  }));
+}
+
+export async function createRepoBranch(
+  token: string,
+  owner: string,
+  repo: string,
+  newBranchName: string,
+  fromCommitSha: string
+): Promise<void> {
+  const cleanName = newBranchName.trim().replace(/^refs\/heads\//, '');
+  if (!cleanName) throw new Error('Nama branch baru wajib diisi.');
+  const res = await fetch(
+    `${GITHUB_API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/refs`,
+    {
+      method: 'POST',
+      headers: {
+        ...buildHeaders(token),
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        ref: `refs/heads/${cleanName}`,
+        sha: fromCommitSha,
+      }),
+    }
+  );
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { message?: string };
+    throw new Error(err.message || `Gagal membuat branch "${cleanName}" (${res.status}).`);
+  }
+}
+
+export async function deleteRepoBranch(
+  token: string,
+  owner: string,
+  repo: string,
+  branchName: string
+): Promise<void> {
+  const res = await fetch(
+    `${GITHUB_API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/refs/heads/${encodeURIComponent(branchName)}`,
+    {
+      method: 'DELETE',
+      headers: buildHeaders(token),
+    }
+  );
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { message?: string };
+    throw new Error(err.message || `Gagal menghapus branch "${branchName}" (${res.status}).`);
+  }
+}
+
+export async function fetchRepoContents(
+  token: string,
+  owner: string,
+  repo: string,
+  path: string,
+  branch: string
+): Promise<GitHubContentItem[]> {
+  const cleanPath = path.trim().replace(/^\/+|\/+$/g, '');
+  const encoded = cleanPath ? `/${encodePathSegments(cleanPath)}` : '';
+  const query = branch.trim() ? `?ref=${encodeURIComponent(branch.trim())}` : '';
+  const res = await fetch(
+    `${GITHUB_API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents${encoded}${query}`,
+    { headers: buildHeaders(token) }
+  );
+  if (res.status === 404) return [];
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { message?: string };
+    throw new Error(err.message || `Gagal membaca isi repositori (${res.status}).`);
+  }
+  const data = (await res.json()) as GitHubContentItem | GitHubContentItem[];
+  const list = Array.isArray(data) ? data : [data];
+  return list.sort((a, b) => {
+    if (a.type === 'dir' && b.type !== 'dir') return -1;
+    if (a.type !== 'dir' && b.type === 'dir') return 1;
+    return a.name.localeCompare(b.name);
+  });
+}
+
+export async function createOrUpdateTextFile(params: {
+  token: string;
+  owner: string;
+  repo: string;
+  branch: string;
+  path: string;
+  content: string;
+  message: string;
+  sha?: string;
+}): Promise<{ sha: string; path: string }> {
+  const cleanPath = params.path.trim().replace(/^\/+/, '');
+  if (!cleanPath) throw new Error('Path file wajib diisi.');
+  const bytes = new TextEncoder().encode(params.content);
+  const body: Record<string, string> = {
+    message: params.message.trim() || `chore: update ${cleanPath} via GitDrop`,
+    content: uint8ArrayToBase64(bytes),
+    branch: params.branch.trim() || 'main',
+  };
+  if (params.sha) {
+    body.sha = params.sha;
+  } else {
+    const existingSha = await getExistingFileSha(
+      params.token,
+      params.owner,
+      params.repo,
+      params.branch.trim() || 'main',
+      cleanPath
+    );
+    if (existingSha) body.sha = existingSha;
+  }
+
+  const res = await fetch(
+    `${GITHUB_API}/repos/${encodeURIComponent(params.owner)}/${encodeURIComponent(params.repo)}/contents/${encodePathSegments(cleanPath)}`,
+    {
+      method: 'PUT',
+      headers: {
+        ...buildHeaders(params.token),
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    }
+  );
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { message?: string };
+    throw new Error(err.message || `Gagal menyimpan file "${cleanPath}" (${res.status}).`);
+  }
+  const data = (await res.json()) as { content?: { sha?: string; path?: string } };
+  return {
+    sha: data.content?.sha || '',
+    path: data.content?.path || cleanPath,
+  };
 }
 
 async function getExistingFileSha(

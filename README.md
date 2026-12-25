@@ -13,35 +13,41 @@ Dikembangkan oleh **Aed Studio Creative**.
 - Otomatis menghasilkan tautan publik **Direct Raw GitHub**, **jsDelivr CDN**, cuplikan **Markdown**, **HTML**, perintah **cURL**, serta checksum integritas **SHA-256**.
 - Fitur **Gabung Jadi 1 ZIP** untuk membundel beberapa file staged menjadi satu arsip sebelum dikirim.
 
-### 2. GitHub ZIP Deployer
+### 2. Manajer Repositori, Branch & Editor File
+- Buat repositori baru langsung dari browser (akun pribadi maupun organisasi) dengan pilihan visibilitas Publik/Privat, `README.md`, template `.gitignore`, dan lisensi.
+- Edit deskripsi, homepage URL, visibilitas, status arsip, hingga hapus repositori permanen dengan konfirmasi nama lengkap.
+- Kelola branch (buat branch baru dari commit mana saja, ganti branch aktif, hapus branch non-default).
+- Penjelajah file repositori dengan fitur buat/edit file teks inline (`README.md`, `index.html`, dll.), salin link Raw/CDN, dan hapus file.
+
+### 3. GitHub ZIP Deployer
 - Ekstrak file `.zip` langsung di browser menggunakan `fflate` tanpa mengunggah arsip mentah ke server pihak ketiga.
-- Pratinjau struktur folder dan filter file sebelum commit.
+- Pratinjau struktur folder, deteksi otomatis file `.github/workflows/`, dan filter file sebelum commit.
 - Mendukung mode deploy **Gabung / Timpa**, **Sinkron Folder**, atau **Ganti Semua Branch** dalam satu commit Git atomik via GitHub Git Data API.
 
-### 3. GitHub Pages Deployer
+### 4. GitHub Pages Deployer
 - Publikasikan website statis atau hasil build (`dist/`, `build/`, file `.zip`, maupun berkas HTML/CSS/JS) langsung ke **GitHub Pages**.
-- Deteksi status GitHub Pages dan build terbaru secara langsung (`queued`, `building`, `built`, `errored`).
+- Deteksi status GitHub Pages dan build terbaru secara langsung (`queued`, `building`, `built`, `errored`) serta tombol **Nonaktifkan Pages**.
 - Konfigurasi fleksibel:
   - Target sumber **`gh-pages` (root `/`)** atau **branch utama (`/docs`)**, termasuk pembuatan otomatis orphan branch `gh-pages` bila belum ada.
   - Opsi otomatis menyertakan `.nojekyll` (agar file/folder berawalan `_` tidak diabaikan).
   - Opsi fallback **SPA `404.html`** (menyalin `index.html` ke `404.html` untuk routing aplikasi React/Vue/Vite).
   - Dukungan **Custom Domain (`CNAME`)** dan penegakan HTTPS.
 
-### 4. Pemrosesan Lokal Aman (Kompresi, Optimasi Gambar & Enkripsi)
+### 5. Pemrosesan Lokal Aman (Kompresi, Optimasi Gambar & Enkripsi)
 - **Optimasi Gambar**: Ubah ukuran maksimal dimensi, konversi ke **WebP**, dan hapus metadata **EXIF/GPS** secara lokal melalui HTML5 Canvas.
 - **Kompresi Otomatis**: Kompres payload dengan **Gzip** atau **ZIP** (otomatis dilewati bila ukuran hasil lebih besar dari file asli).
 - **Enkripsi Lokal AES-256-GCM**: Lindungi file sensitif sebelum diunggah dengan derivasi kunci **PBKDF2-SHA256** (250.000 iterasi) menggunakan Web Crypto API. Kata sandi tidak pernah disimpan di perangkat.
 
-### 5. Pratinjau File & Dekripsi In-App
+### 6. Pratinjau File & Dekripsi In-App
 - Pratinjau gambar (dengan zoom & latar checkerboard), teks/kode/JSON, PDF, audio, video, serta isi arsip langsung di aplikasi.
 - Mendukung dekripsi file `.enc` secara lokal dengan memasukkan kata sandi yang sesuai.
 
-### 6. Mode Offline, Antrean IndexedDB & PWA
+### 7. Mode Offline, Antrean IndexedDB & PWA
 - Sakelar **Mode Offline** di bilah atas memungkinkan Anda tetap memproses dan menjadwalkan unggahan ke antrean lokal (**IndexedDB**).
 - Sinkronisasi otomatis berjalan saat koneksi internet kembali aktif.
 - Dapat diinstal sebagai **PWA** dengan dukungan Service Worker dan tema **Terang / Gelap**.
 
-### 7. Dukungan Build Android APK (Capacitor)
+### 8. Dukungan Build Android APK (Capacitor)
 - Siap dikompilasi menjadi aplikasi Android (`.apk`) melalui **GitHub Actions** (`.github/workflows/build-apk.yml`).
 - Dilengkapi ikon adaptif & splash screen berbasis `public/icon.svg` serta dialog konfirmasi keluar saat tombol Back Android ditekan.
 
@@ -52,11 +58,15 @@ Dikembangkan oleh **Aed Studio Creative**.
 Agar seluruh fitur berjalan lancar, pastikan **GitHub Personal Access Token** Anda memiliki izin berikut:
 
 - **Classic Personal Access Token**:
-  - `repo` (untuk repositori publik maupun privat, termasuk Pages & Contents)
+  - `repo` (akses penuh baca/tulis file, branch, buat repositori, dan GitHub Pages)
+  - `workflow` *(opsional — diperlukan jika men-deploy file di `.github/workflows/`)*
+  - `delete_repo` *(opsional — diperlukan jika ingin menghapus repositori dari menu Repositori)*
 - **Fine-grained Personal Access Token**:
   - **Repository permissions**:
     - `Contents`: **Read and write**
     - `Pages`: **Read and write** *(diperlukan untuk menu Pages Deployer)*
+    - `Workflows`: **Read and write** *(opsional — jika push file `.github/workflows/`)*
+    - `Administration`: **Read and write** *(opsional — untuk membuat, mengedit, atau menghapus repositori)*
     - `Metadata`: **Read-only**
 
 > **Catatan**: Untuk tautan `raw.githubusercontent.com` dan `cdn.jsdelivr.net` yang dapat diakses publik tanpa autentikasi, gunakan repositori berstatus **Public**.

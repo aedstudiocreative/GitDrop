@@ -23,11 +23,17 @@ import {
   configureGitHubPages,
   deployToGitHubPages,
   deriveDefaultPagesUrl,
+  disableGitHubPages,
   fetchGitHubPagesStatus,
   type GitHubPagesInfo,
   type PagesSourcePath,
 } from '../lib/pagesDeployer';
-import { unpackZipFile, type UnpackedZipEntry, type ZipDeployProgress } from '../lib/zipDeployer';
+import {
+  isWorkflowPath,
+  unpackZipFile,
+  type UnpackedZipEntry,
+  type ZipDeployProgress,
+} from '../lib/zipDeployer';
 import type { GitHubConfig } from '../types';
 
 interface PagesDeployerPanelProps {
@@ -155,6 +161,8 @@ export const PagesDeployerPanel: React.FC<PagesDeployerPanelProps> = ({
     pagesInfo: GitHubPagesInfo;
   } | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [confirmDisablePages, setConfirmDisablePages] = useState(false);
+  const [disablingPages, setDisablingPages] = useState(false);
 
   const isConfigComplete = Boolean(
     config.token.trim() && config.owner.trim() && config.repo.trim()
@@ -170,7 +178,7 @@ export const PagesDeployerPanel: React.FC<PagesDeployerPanelProps> = ({
       if (info.enabled) {
         setPagesBranch(info.sourceBranch);
         setPagesPath(info.sourcePath);
-        if (info.cname) setCustomDomain(info.cname);
+        setCustomDomain(info.cname || '');
       }
     } catch (err) {
       setStatusError(err instanceof Error ? err.message : 'Gagal memuat status GitHub Pages.');
@@ -180,8 +188,14 @@ export const PagesDeployerPanel: React.FC<PagesDeployerPanelProps> = ({
   }, [config, isConfigComplete, isOnline]);
 
   useEffect(() => {
-    void loadPagesStatus();
-  }, [loadPagesStatus]);
+    setPagesInfo(null);
+    setStatusError(null);
+    setDeploySuccess(null);
+    setCustomDomain('');
+    if (isOnline && isConfigComplete) {
+      void loadPagesStatus();
+    }
+  }, [config.owner, config.repo, isOnline, isConfigComplete, loadPagesStatus]);
 
   const loadFromFiles = async (filePairs: Array<{ path: string; file: File }>, label: string) => {
     setLoadingFiles(true);
@@ -291,6 +305,25 @@ export const PagesDeployerPanel: React.FC<PagesDeployerPanelProps> = ({
     () => selectedEntries.some((e) => e.cleanPath.toLowerCase() === 'index.html'),
     [selectedEntries]
   );
+
+  const selectedWorkflowEntries = useMemo(
+    () => selectedEntries.filter((e) => isWorkflowPath(e.cleanPath)),
+    [selectedEntries]
+  );
+
+  const handleDisablePages = async () => {
+    setDisablingPages(true);
+    setStatusError(null);
+    try {
+      await disableGitHubPages(config);
+      setConfirmDisablePages(false);
+      await loadPagesStatus();
+    } catch (err) {
+      setStatusError(err instanceof Error ? err.message : 'Gagal menonaktifkan GitHub Pages.');
+    } finally {
+      setDisablingPages(false);
+    }
+  };
 
   const handleDeploy = async () => {
     if (!isOnline || !isConfigComplete || selectedEntries.length === 0) return;
@@ -499,6 +532,14 @@ export const PagesDeployerPanel: React.FC<PagesDeployerPanelProps> = ({
                     <ExternalLink className="h-3.5 w-3.5" />
                     Buka Situs
                   </a>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDisablePages(true)}
+                    disabled={!isOnline}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-50 whitespace-nowrap shrink-0 dark:border-red-900/50 dark:text-red-400 dark:hover:bg-red-950/30"
+                  >
+                    Nonaktifkan
+                  </button>
                 </>
               )}
 
@@ -639,6 +680,29 @@ export const PagesDeployerPanel: React.FC<PagesDeployerPanelProps> = ({
                 <span>
                   File <code className="font-mono font-semibold">index.html</code> tidak ditemukan di root paket. GitHub Pages memerlukan <code className="font-mono">index.html</code> sebagai halaman utama.
                 </span>
+              </div>
+            )}
+
+            {selectedWorkflowEntries.length > 0 && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-200">
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                  <span>
+                    Terdeteksi <strong className="tabular-nums">{selectedWorkflowEntries.length}</strong> file di{' '}
+                    <code className="font-mono">.github/workflows/</code> yang memerlukan izin <code className="font-mono">workflow</code>.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEntries((prev) =>
+                      prev.map((e) => (isWorkflowPath(e.cleanPath) ? { ...e, selected: false } : e))
+                    )
+                  }
+                  className="rounded-md border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-medium text-amber-900 hover:bg-amber-100 whitespace-nowrap shrink-0 dark:border-amber-800 dark:bg-slate-900 dark:text-amber-200"
+                >
+                  Lepas centang workflow
+                </button>
               </div>
             )}
 
@@ -917,6 +981,40 @@ export const PagesDeployerPanel: React.FC<PagesDeployerPanelProps> = ({
               >
                 Commit {deploySuccess.commitSha.slice(0, 7)}
               </a>
+            </div>
+          </div>
+        </div>
+      )}
+      {confirmDisablePages && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-[#111827]">
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+              Nonaktifkan GitHub Pages?
+            </h2>
+            <p className="mt-2 text-xs text-slate-600 dark:text-slate-400">
+              Situs publik untuk <code className="font-mono">{config.owner}/{config.repo}</code> akan berhenti dipublikasikan. File di branch tidak akan dihapus.
+            </p>
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDisablePages(false)}
+                className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={disablingPages}
+                onClick={() => void handleDisablePages()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50"
+              >
+                {disablingPages && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                Ya, Nonaktifkan
+              </button>
             </div>
           </div>
         </div>

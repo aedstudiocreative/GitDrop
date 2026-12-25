@@ -2,6 +2,7 @@ export type CompressionFormat = 'none' | 'gzip' | 'zip';
 
 export type WorkspaceTab =
   | 'upload'
+  | 'repos'
   | 'zip-deploy'
   | 'pages-deploy'
   | 'history'
@@ -37,6 +38,52 @@ export interface GitHubRepoInfo {
     push?: boolean;
     admin?: boolean;
   };
+}
+
+export interface DetailedGitHubRepo {
+  id: number;
+  name: string;
+  full_name: string;
+  owner: string;
+  owner_avatar: string;
+  private: boolean;
+  description: string | null;
+  homepage: string | null;
+  html_url: string;
+  default_branch: string;
+  language: string | null;
+  stargazers_count: number;
+  forks_count: number;
+  size: number; // KB
+  archived: boolean;
+  has_pages: boolean;
+  updated_at: string;
+  pushed_at: string | null;
+  permissions?: {
+    push?: boolean;
+    admin?: boolean;
+  };
+}
+
+export interface GitHubOrgInfo {
+  login: string;
+  avatar_url: string;
+}
+
+export interface GitHubBranchInfo {
+  name: string;
+  protected: boolean;
+  sha: string;
+}
+
+export interface GitHubContentItem {
+  name: string;
+  path: string;
+  sha: string;
+  size: number;
+  type: 'file' | 'dir' | 'symlink' | 'submodule';
+  html_url: string;
+  download_url: string | null;
 }
 
 export interface UploadPreferences {

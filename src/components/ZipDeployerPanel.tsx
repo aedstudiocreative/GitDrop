@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Check,
@@ -19,6 +19,7 @@ import {
 import { formatBytes } from '../lib/compression';
 import {
   deployUnpackedZipToGitHub,
+  isWorkflowPath,
   unpackZipFile,
   type UnpackedZipEntry,
   type ZipDeployMode,
@@ -68,6 +69,11 @@ export const ZipDeployerPanel: React.FC<ZipDeployerPanelProps> = ({
   const isConfigComplete = Boolean(
     config.token.trim() && config.owner.trim() && config.repo.trim()
   );
+
+  // Sync branch override whenever the active repository or branch changes
+  useEffect(() => {
+    setBranchOverride(config.branch || 'main');
+  }, [config.owner, config.repo, config.branch]);
 
   const loadZipFile = useCallback(
     async (file: File, nextIgnoreJunk: boolean, nextStripRoot: boolean) => {
@@ -144,6 +150,24 @@ export const ZipDeployerPanel: React.FC<ZipDeployerPanelProps> = ({
     [selectedEntries]
   );
 
+  const selectedWorkflowEntries = useMemo(() => {
+    const prefix = targetFolder.trim().replace(/^\/+|\/+$/g, '').replace(/\/{2,}/g, '/');
+    return selectedEntries.filter((e) =>
+      isWorkflowPath(prefix ? `${prefix}/${e.cleanPath}` : e.cleanPath)
+    );
+  }, [selectedEntries, targetFolder]);
+
+  const handleUncheckWorkflows = () => {
+    const prefix = targetFolder.trim().replace(/^\/+|\/+$/g, '').replace(/\/{2,}/g, '/');
+    setEntries((prev) =>
+      prev.map((e) =>
+        isWorkflowPath(prefix ? `${prefix}/${e.cleanPath}` : e.cleanPath)
+          ? { ...e, selected: false }
+          : e
+      )
+    );
+  };
+
   const allFilteredSelected =
     filteredEntries.length > 0 && filteredEntries.every((e) => e.selected);
 
@@ -213,7 +237,10 @@ export const ZipDeployerPanel: React.FC<ZipDeployerPanelProps> = ({
     setCommitMessage('');
   };
 
-  const cleanTargetPrefix = targetFolder.trim().replace(/^\/+|\/+$/g, '');
+  const cleanTargetPrefix = targetFolder
+    .trim()
+    .replace(/^\/+|\/+$/g, '')
+    .replace(/\/{2,}/g, '/');
 
   return (
     <div className="space-y-6">
@@ -463,10 +490,32 @@ export const ZipDeployerPanel: React.FC<ZipDeployerPanelProps> = ({
               {deployMode === 'merge' &&
                 'Mode Gabung: Menambahkan atau menimpa file yang ada di repositori tanpa menghapus file lain.'}
               {deployMode === 'replace-folder' &&
-                'Mode Sinkron Folder: Menghapus file lama di folder tujuan dan menggantinya persis dengan isi ZIP.'}
+                (cleanTargetPrefix
+                  ? `Mode Sinkron Folder: Menghapus file lama di "${cleanTargetPrefix}/" dan menggantinya persis dengan isi ZIP.`
+                  : 'Mode Sinkron Folder: Karena Folder Tujuan kosong, seluruh isi root branch akan disinkronkan persis dengan isi ZIP.')}
               {deployMode === 'replace-all' &&
                 'Mode Ganti Semua Branch: Mengganti seluruh isi pohon file pada branch tujuan agar sama persis dengan isi ZIP.'}
             </p>
+
+            {selectedWorkflowEntries.length > 0 && (
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-200">
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                  <span>
+                    Terdeteksi <strong className="tabular-nums">{selectedWorkflowEntries.length}</strong> file di{' '}
+                    <code className="font-mono">.github/workflows/</code>. GitHub memerlukan izin{' '}
+                    <code className="font-mono">Workflows: Read &amp; Write</code> (atau scope <code className="font-mono">workflow</code>) agar commit tidak ditolak.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleUncheckWorkflows}
+                  className="rounded-md border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-medium text-amber-900 hover:bg-amber-100 whitespace-nowrap shrink-0 dark:border-amber-800 dark:bg-slate-900 dark:text-amber-200 dark:hover:bg-slate-800"
+                >
+                  Lepas centang workflow
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Unpacked File Tree Inspector */}
