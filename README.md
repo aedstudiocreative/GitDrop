@@ -122,6 +122,18 @@ Proyek ini sudah dilengkapi berkas `vercel.json` untuk SPA routing, header Servi
 
 ---
 
+## Deploy ke GitHub Pages (Otomatis via Actions)
+
+Proyek ini sudah dilengkapi konfigurasi subpath relatif (`vite.config.ts`, `manifest.webmanifest`, `sw.js`, `public/.nojekyll`), serta workflow otomatis `.github/workflows/deploy-pages.yml` yang otomatis membuat fallback SPA `404.html`.
+
+1. Buka repositori Anda di GitHub → masuk ke **Settings → Pages**.
+2. Pada bagian **Build and deployment → Source**, pilih **GitHub Actions**.
+3. Setiap kali ada *push* ke branch `main`/`master` (atau dijalankan manual lewat tab **Actions → Deploy to GitHub Pages → Run workflow**), GitDrop akan otomatis dibangun dan dipublikasikan ke alamat GitHub Pages Anda.
+
+> **Catatan**: Pada akun GitHub Free, GitHub Pages hanya tersedia untuk repositori berstatus **Public**.
+
+---
+
 ## Build Android APK Otomatis (GitHub Actions)
 
 Workflow `.github/workflows/build-apk.yml` akan otomatis membangun **Debug APK** (dan **Signed Release APK** bila secrets dikonfigurasi) setiap kali ada push ke branch `main`/`master`, tag `v*`, atau dijalankan manual lewat tab **Actions**.

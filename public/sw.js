@@ -1,5 +1,5 @@
-const CACHE_NAME = 'gitdrop-shell-v1';
-const APP_SHELL = ['/', '/index.html', '/icon.svg', '/manifest.webmanifest'];
+const CACHE_NAME = 'gitdrop-shell-v2';
+const APP_SHELL = ['./', './index.html', './icon.svg', './manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
