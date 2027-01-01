@@ -20,34 +20,11 @@ import { listUserRepositories, verifyGitHubConnection } from '../lib/github';
 import { stripControlChars } from '../lib/security';
 import { clearAllCachedPayloads, getCachedPayloadCount } from '../lib/storage';
 import { SecuritySettingsSection } from './SecuritySettingsSection';
-import { UpdateSettingsSection } from './UpdateSettingsSection';
-import type {
-  BuildMetadata,
-  LatestReleaseInfo,
-  UpdaterPreferences,
-} from '../lib/updater';
 import type { GitHubConfig, GitHubRepoInfo, GitHubUserInfo, SecuritySettings } from '../types';
-
-export interface SettingsUpdaterProps {
-  currentBuild: BuildMetadata;
-  prefs: UpdaterPreferences;
-  checking: boolean;
-  updating: boolean;
-  latestBuild: BuildMetadata | null;
-  latestRelease: LatestReleaseInfo | null;
-  updateAvailable: boolean;
-  releaseAvailable: boolean;
-  lastCheckedAt: number | null;
-  error: string | null;
-  onUpdatePrefs: (next: UpdaterPreferences) => void;
-  onCheckNow: () => Promise<void>;
-  onApplyUpdate: () => Promise<void>;
-}
 
 interface SettingsPanelProps {
   config: GitHubConfig;
   security: SecuritySettings;
-  updater: SettingsUpdaterProps;
   isOnline: boolean;
   onSaveConfig: (next: GitHubConfig) => void;
   onUpdateSecurity: (next: SecuritySettings) => void;
@@ -58,7 +35,6 @@ interface SettingsPanelProps {
 export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   config,
   security,
-  updater,
   isOnline,
   onSaveConfig,
   onUpdateSecurity,
@@ -590,24 +566,6 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         onUpdateSecurity={onUpdateSecurity}
         onClearToken={onClearToken}
         onLockNow={onLockNow}
-      />
-
-      {/* Automatic Latest Build & APK Release Updater */}
-      <UpdateSettingsSection
-        currentBuild={updater.currentBuild}
-        prefs={updater.prefs}
-        checking={updater.checking}
-        updating={updater.updating}
-        isOnline={isOnline}
-        latestBuild={updater.latestBuild}
-        latestRelease={updater.latestRelease}
-        updateAvailable={updater.updateAvailable}
-        releaseAvailable={updater.releaseAvailable}
-        lastCheckedAt={updater.lastCheckedAt}
-        error={updater.error}
-        onUpdatePrefs={updater.onUpdatePrefs}
-        onCheckNow={updater.onCheckNow}
-        onApplyUpdate={updater.onApplyUpdate}
       />
     </div>
   );

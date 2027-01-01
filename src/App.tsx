@@ -1013,6 +1013,17 @@ export default function App() {
               <SettingsPanel
                 config={config}
                 security={security}
+                isOnline={isOnline}
+                onSaveConfig={handleSaveConfig}
+                onUpdateSecurity={handleUpdateSecurity}
+                onClearToken={handleClearToken}
+                onLockNow={handleLockApp}
+              />
+            )}
+
+            {activeTab === 'about' && (
+              <AboutPanel
+                isOnline={isOnline}
                 updater={{
                   currentBuild: updater.currentBuild,
                   prefs: updater.prefs,
@@ -1028,16 +1039,6 @@ export default function App() {
                   onCheckNow: () => updater.checkNow(false),
                   onApplyUpdate: updater.applyUpdate,
                 }}
-                isOnline={isOnline}
-                onSaveConfig={handleSaveConfig}
-                onUpdateSecurity={handleUpdateSecurity}
-                onClearToken={handleClearToken}
-                onLockNow={handleLockApp}
-              />
-            )}
-
-            {activeTab === 'about' && (
-              <AboutPanel
                 onGoToUpload={() => setActiveTab('upload')}
                 onGoToSettings={() => setActiveTab('settings')}
               />

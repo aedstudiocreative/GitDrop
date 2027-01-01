@@ -1,13 +1,41 @@
 import React from 'react';
 import { BookOpen, Info, Lock, ShieldCheck, Upload } from 'lucide-react';
-import { CURRENT_BUILD, formatBuildDate } from '../lib/updater';
+import {
+  CURRENT_BUILD,
+  formatBuildDate,
+  type BuildMetadata,
+  type LatestReleaseInfo,
+  type UpdaterPreferences,
+} from '../lib/updater';
+import { UpdateSettingsSection } from './UpdateSettingsSection';
 
 interface InfoActionProps {
   onGoToUpload: () => void;
   onGoToSettings: () => void;
 }
 
-export const AboutPanel: React.FC<InfoActionProps> = ({ onGoToUpload }) => {
+export interface AboutUpdaterProps {
+  currentBuild: BuildMetadata;
+  prefs: UpdaterPreferences;
+  checking: boolean;
+  updating: boolean;
+  latestBuild: BuildMetadata | null;
+  latestRelease: LatestReleaseInfo | null;
+  updateAvailable: boolean;
+  releaseAvailable: boolean;
+  lastCheckedAt: number | null;
+  error: string | null;
+  onUpdatePrefs: (next: UpdaterPreferences) => void;
+  onCheckNow: () => Promise<void>;
+  onApplyUpdate: () => Promise<void>;
+}
+
+interface AboutPanelProps extends InfoActionProps {
+  isOnline: boolean;
+  updater: AboutUpdaterProps;
+}
+
+export const AboutPanel: React.FC<AboutPanelProps> = ({ onGoToUpload, isOnline, updater }) => {
   const features = [
     {
       title: 'Unggah Drag-and-Drop & Link Publik Instan',
@@ -94,6 +122,24 @@ export const AboutPanel: React.FC<InfoActionProps> = ({ onGoToUpload }) => {
           </span>
         </div>
       </div>
+
+      {/* Automatic Latest Build & APK Release Updater */}
+      <UpdateSettingsSection
+        currentBuild={updater.currentBuild}
+        prefs={updater.prefs}
+        checking={updater.checking}
+        updating={updater.updating}
+        isOnline={isOnline}
+        latestBuild={updater.latestBuild}
+        latestRelease={updater.latestRelease}
+        updateAvailable={updater.updateAvailable}
+        releaseAvailable={updater.releaseAvailable}
+        lastCheckedAt={updater.lastCheckedAt}
+        error={updater.error}
+        onUpdatePrefs={updater.onUpdatePrefs}
+        onCheckNow={updater.onCheckNow}
+        onApplyUpdate={updater.onApplyUpdate}
+      />
     </div>
   );
 };
