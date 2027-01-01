@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpCircle,
@@ -49,6 +49,10 @@ export const UpdateSettingsSection: React.FC<UpdateSettingsSectionProps> = ({
   onApplyUpdate,
 }) => {
   const [repoInput, setRepoInput] = useState(prefs.releaseRepo);
+
+  useEffect(() => {
+    setRepoInput(prefs.releaseRepo);
+  }, [prefs.releaseRepo]);
 
   const handleSaveRepo = () => {
     onUpdatePrefs({ ...prefs, releaseRepo: repoInput.trim() });
@@ -252,7 +256,12 @@ export const UpdateSettingsSection: React.FC<UpdateSettingsSectionProps> = ({
             </button>
           </div>
           <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-            Saat Anda membuat tag rilis baru (mis. <code className="font-mono">v1.1.0</code>) di GitHub, GitDrop otomatis mendeteksi APK terbaru dari tab Releases.
+            {currentBuild.releaseRepo ? (
+              <>
+                Terdeteksi otomatis dari build: <code className="font-mono text-slate-700 dark:text-slate-300">{currentBuild.releaseRepo}</code>.{' '}
+              </>
+            ) : null}
+            Setiap push ke GitHub atau rilis tag baru otomatis menerbitkan APK dan memperbarui <code className="font-mono">version.json</code>.
           </p>
         </div>
       </div>

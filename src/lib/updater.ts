@@ -6,6 +6,7 @@ export interface BuildMetadata {
   buildId: string;
   commitSha: string;
   builtAt: string;
+  releaseRepo?: string;
 }
 
 export interface UpdaterPreferences {
@@ -32,22 +33,25 @@ export const CURRENT_BUILD: BuildMetadata =
         buildId: 'dev-local',
         commitSha: 'local',
         builtAt: new Date().toISOString(),
+        releaseRepo: '',
       };
 
 export function loadUpdaterPrefs(): UpdaterPreferences {
+  const defaultRepo = CURRENT_BUILD.releaseRepo || '';
   try {
     const raw = localStorage.getItem(UPDATER_PREFS_KEY);
-    if (!raw) return { autoCheck: true, releaseRepo: '' };
+    if (!raw) return { autoCheck: true, releaseRepo: defaultRepo };
     const parsed = JSON.parse(raw) as Partial<UpdaterPreferences>;
+    const savedRepo =
+      typeof parsed.releaseRepo === 'string'
+        ? stripControlChars(parsed.releaseRepo, 140)
+        : '';
     return {
       autoCheck: typeof parsed.autoCheck === 'boolean' ? parsed.autoCheck : true,
-      releaseRepo:
-        typeof parsed.releaseRepo === 'string'
-          ? stripControlChars(parsed.releaseRepo, 140)
-          : '',
+      releaseRepo: savedRepo || defaultRepo,
     };
   } catch {
-    return { autoCheck: true, releaseRepo: '' };
+    return { autoCheck: true, releaseRepo: defaultRepo };
   }
 }
 

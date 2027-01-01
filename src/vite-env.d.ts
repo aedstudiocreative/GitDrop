@@ -5,4 +5,5 @@ declare const __GITDROP_BUILD__: {
   buildId: string;
   commitSha: string;
   builtAt: string;
+  releaseRepo: string;
 };

@@ -28,12 +28,22 @@ function createBuildMetadata() {
   const buildId = runNum
     ? `${compactDate}-r${runNum}-${commitSha}`
     : `${compactDate}-${commitSha}`;
+  const vercelRepo =
+    process.env.VERCEL_GIT_REPO_OWNER && process.env.VERCEL_GIT_REPO_SLUG
+      ? `${process.env.VERCEL_GIT_REPO_OWNER}/${process.env.VERCEL_GIT_REPO_SLUG}`
+      : '';
+  const releaseRepo =
+    process.env.VITE_RELEASE_REPO ||
+    process.env.GITHUB_REPOSITORY ||
+    vercelRepo ||
+    '';
 
   return {
     version,
     buildId,
     commitSha,
     builtAt,
+    releaseRepo,
   };
 }
 

@@ -5,6 +5,8 @@ on:
     branches:
       - main
       - master
+    tags:
+      - "v*"
   workflow_dispatch:
 
 permissions:
@@ -23,6 +25,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -39,12 +43,23 @@ jobs:
       - name: Build production bundle
         env:
           PAGES_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+          VITE_RELEASE_REPO: ${{ github.repository }}
         run: |
           BASE_PATH="${PAGES_BASE_PATH%/}"
           if [ -z "$BASE_PATH" ]; then
             export VITE_BASE_PATH="/"
           else
             export VITE_BASE_PATH="${BASE_PATH}/"
+          fi
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            export VITE_APP_VERSION="${GITHUB_REF_NAME#v}"
+          else
+            LATEST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
+            if [[ "$LATEST_TAG" == v* ]]; then
+              export VITE_APP_VERSION="${LATEST_TAG#v}"
+            else
+              export VITE_APP_VERSION=$(node -p "require('./package.json').version || '1.0.0'")
+            fi
           fi
           npm run build
           find dist -name "*.map" -type f -delete
