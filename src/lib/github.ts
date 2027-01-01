@@ -39,15 +39,18 @@ export function base64ToUint8Array(base64: string): Uint8Array {
 }
 
 export function sanitizeRepoPath(basePath: string, fileName: string): string {
-  const cleanBase = basePath
-    .trim()
-    .replace(/^\/+|\/+$/g, '')
-    .replace(/\/{2,}/g, '/');
-  const safeFile = fileName
-    .trim()
-    .replace(/^\/+/, '')
-    .replace(/[#?%]/g, '_');
-  return cleanBase ? `${cleanBase}/${safeFile}` : safeFile;
+  const cleanSegments = (raw: string) =>
+    raw
+      .replace(/[\u0000-\u001F\u007F]/g, '')
+      .replace(/\\/g, '/')
+      .split('/')
+      .map((seg) => seg.trim())
+      .filter((seg) => seg.length > 0 && seg !== '.' && seg !== '..')
+      .map((seg) => seg.replace(/[#?%]/g, '_'));
+
+  const baseParts = cleanSegments(basePath);
+  const fileParts = cleanSegments(fileName);
+  return [...baseParts, ...fileParts].join('/');
 }
 
 export function encodePathSegments(repoPath: string): string {

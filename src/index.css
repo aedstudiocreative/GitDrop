@@ -45,3 +45,40 @@
     linear-gradient(45deg, transparent 75%, #1e293b 75%),
     linear-gradient(-45deg, transparent 75%, #1e293b 75%);
 }
+
+/* Protection: block passive text selection outside inputs and allowed zones */
+body.gitdrop-no-select {
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+body.gitdrop-no-select input,
+body.gitdrop-no-select textarea,
+body.gitdrop-no-select select,
+body.gitdrop-no-select [contenteditable="true"],
+body.gitdrop-no-select [data-allow-copy="true"],
+body.gitdrop-no-select [data-allow-copy="true"] * {
+  -webkit-user-select: text;
+  -moz-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+/* Protection: hide workspace content when printing / saving as PDF */
+@media print {
+  body.gitdrop-no-print #root {
+    display: none !important;
+  }
+
+  body.gitdrop-no-print::after {
+    content: "Pencetakan halaman dinonaktifkan oleh Perlindungan Aplikasi GitDrop.";
+    display: block;
+    padding: 48px 24px;
+    text-align: center;
+    font-family: system-ui, -apple-system, sans-serif;
+    font-size: 16px;
+    color: #0f172a;
+  }
+}

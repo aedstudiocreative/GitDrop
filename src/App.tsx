@@ -2,14 +2,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import {
+  ArrowUpCircle,
   BookOpen,
   Clock,
   CloudUpload,
+  Download,
+  ExternalLink,
   FileArchive,
   FolderGit2,
   Globe,
   History,
   Info,
+  Lock,
   LogOut,
   Menu,
   Moon,
@@ -17,6 +21,7 @@ import {
   Settings,
   ShieldCheck,
   Sun,
+  Terminal,
   Wifi,
   WifiOff,
   X,
@@ -24,11 +29,13 @@ import {
 import { FilePreviewModal, type PreviewTarget } from './components/FilePreviewModal';
 import { HistoryPanel } from './components/HistoryPanel';
 import { AboutPanel, GuidePanel, PrivacyPanel } from './components/InfoPanels';
+import { LockScreen } from './components/LockScreen';
 import { OfflineQueuePanel } from './components/OfflineQueuePanel';
 import { PagesDeployerPanel } from './components/PagesDeployerPanel';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { RepositoriesPanel } from './components/RepositoriesPanel';
 import { SettingsPanel } from './components/SettingsPanel';
+import { TerminalPanel } from './components/TerminalPanel';
 import { UploadWorkspace } from './components/UploadWorkspace';
 import { ZipDeployerPanel } from './components/ZipDeployerPanel';
 import { deleteFileFromGitHub } from './lib/github';
@@ -40,6 +47,7 @@ import {
   syncQueuedItemToGitHub,
 } from './lib/pipeline';
 import {
+  clearStoredToken,
   deleteQueuedUpload,
   getAllQueuedUploads,
   loadConfig,
@@ -55,9 +63,14 @@ import {
   saveTheme,
   saveUploadPrefs,
 } from './lib/storage';
+import { loadSecuritySettings, saveSecuritySettings } from './lib/security';
+import { formatBuildDate } from './lib/updater';
+import { useAppUpdater } from './hooks/useAppUpdater';
+import { useSecurityGuard } from './hooks/useSecurityGuard';
 import type {
   GitHubConfig,
   QueuedUploadItem,
+  SecuritySettings,
   StagedFile,
   ThemeMode,
   UploadHistoryItem,
@@ -78,16 +91,38 @@ export default function App() {
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
 
   const [theme, setTheme] = useState<ThemeMode>(() => loadTheme());
-  const [config, setConfig] = useState<GitHubConfig>(() => loadConfig());
+  const [security, setSecurity] = useState<SecuritySettings>(() => loadSecuritySettings());
+  const [isLocked, setIsLocked] = useState<boolean>(() => {
+    const s = loadSecuritySettings();
+    return s.pinEnabled && Boolean(s.pinHash && s.pinSalt);
+  });
+  const [config, setConfig] = useState<GitHubConfig>(() => {
+    const s = loadSecuritySettings();
+    return loadConfig(s.sessionOnlyToken);
+  });
   const [prefs, setPrefs] = useState<UploadPreferences>(() => loadUploadPrefs());
   const [history, setHistory] = useState<UploadHistoryItem[]>(() => loadHistory());
   const [queue, setQueue] = useState<QueuedUploadItem[]>([]);
+
+  const handleLockApp = useCallback(() => {
+    if (security.pinEnabled && security.pinHash && security.pinSalt) {
+      setIsLocked(true);
+    }
+  }, [security.pinEnabled, security.pinHash, security.pinSalt]);
+
+  const {
+    notice: securityNotice,
+    clearNotice: clearSecurityNotice,
+    windowBlurred,
+  } = useSecurityGuard(security, isLocked, handleLockApp);
 
   const [browserOnline, setBrowserOnline] = useState<boolean>(
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
   const [manualOffline, setManualOffline] = useState<boolean>(() => loadManualOffline());
   const isOnline = browserOnline && !manualOffline;
+
+  const updater = useAppUpdater(isOnline, config.token);
 
   const [stagedFiles, setStagedFiles] = useState<StagedFile[]>([]);
   const [passphrase, setPassphrase] = useState('');
@@ -186,10 +221,49 @@ export default function App() {
     });
   }, []);
 
-  const handleSaveConfig = useCallback((next: GitHubConfig) => {
-    setConfig(next);
-    saveConfig(next);
+  const handleSaveConfig = useCallback(
+    (next: GitHubConfig) => {
+      setConfig(next);
+      saveConfig(next, security.sessionOnlyToken);
+    },
+    [security.sessionOnlyToken]
+  );
+
+  const handleUpdateSecurity = useCallback(
+    (next: SecuritySettings) => {
+      const storageModeChanged = next.sessionOnlyToken !== security.sessionOnlyToken;
+      setSecurity(next);
+      saveSecuritySettings(next);
+      if (storageModeChanged) {
+        saveConfig(config, next.sessionOnlyToken);
+      }
+      if (!next.pinEnabled) {
+        setIsLocked(false);
+      }
+    },
+    [config, security.sessionOnlyToken]
+  );
+
+  const handleClearToken = useCallback(() => {
+    clearStoredToken();
+    setConfig((prev) => ({ ...prev, token: '' }));
+    setSyncNotice('Token GitHub telah dihapus dari penyimpanan perangkat ini.');
   }, []);
+
+  const handleForgotPinReset = useCallback(() => {
+    clearStoredToken();
+    setConfig((prev) => ({ ...prev, token: '' }));
+    const resetSec: SecuritySettings = {
+      ...security,
+      pinEnabled: false,
+      pinHash: '',
+      pinSalt: '',
+    };
+    setSecurity(resetSec);
+    saveSecuritySettings(resetSec);
+    setIsLocked(false);
+    setSyncNotice('PIN dinonaktifkan dan token lama telah dihapus demi keamanan.');
+  }, [security]);
 
   const handleUpdatePrefs = useCallback((next: UploadPreferences) => {
     setPrefs(next);
@@ -443,6 +517,7 @@ export default function App() {
       { id: 'pages-deploy', label: 'Pages Deployer', icon: Globe },
       { id: 'history', label: 'Riwayat Unggahan', icon: History, count: history.length },
       { id: 'queue', label: 'Antrean Offline', icon: Clock, count: queue.length },
+      { id: 'terminal', label: 'Terminal / CLI', icon: Terminal },
       { id: 'settings', label: 'Pengaturan Token', icon: Settings },
     ],
     [history.length, queue.length]
@@ -722,6 +797,19 @@ export default function App() {
                 )}
               </button>
 
+              {security.pinEnabled && (
+                <button
+                  type="button"
+                  onClick={handleLockApp}
+                  title="Kunci aplikasi sekarang"
+                  aria-label="Kunci aplikasi sekarang"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                >
+                  <Lock className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Kunci</span>
+                </button>
+              )}
+
               {queue.length > 0 && isOnline && (
                 <button
                   type="button"
@@ -738,6 +826,83 @@ export default function App() {
 
           {/* Content Container */}
           <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 lg:px-8 lg:py-8">
+            {updater.showWebBanner && updater.latestBuild && (
+              <div className="mb-6 flex flex-col gap-3 rounded-xl border border-blue-200 bg-blue-50/90 px-4 py-3 sm:flex-row sm:items-center sm:justify-between dark:border-blue-900/60 dark:bg-blue-950/40">
+                <div className="flex items-start gap-2.5 text-xs text-blue-900 dark:text-blue-200">
+                  <ArrowUpCircle className="mt-0.5 h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
+                  <div>
+                    <p className="font-semibold">
+                      Versi baru GitDrop tersedia (v{updater.latestBuild.version} · {updater.latestBuild.commitSha})
+                    </p>
+                    <p className="mt-0.5 text-blue-800 tabular-nums dark:text-blue-300">
+                      Build {formatBuildDate(updater.latestBuild.builtAt)} siap diterapkan langsung.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={updater.dismissBanner}
+                    className="rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-xs font-medium text-blue-800 hover:bg-blue-100 whitespace-nowrap shrink-0 dark:border-blue-800 dark:bg-slate-900 dark:text-blue-300"
+                  >
+                    Nanti
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void updater.applyUpdate()}
+                    disabled={updater.updating}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50 whitespace-nowrap shrink-0"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    {updater.updating ? 'Memperbarui...' : 'Perbarui Sekarang'}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {updater.showReleaseBanner && updater.latestRelease && (
+              <div className="mb-6 flex flex-col gap-3 rounded-xl border border-emerald-200 bg-emerald-50/90 px-4 py-3 sm:flex-row sm:items-center sm:justify-between dark:border-emerald-900/60 dark:bg-emerald-950/40">
+                <div className="flex items-start gap-2.5 text-xs text-emerald-900 dark:text-emerald-200">
+                  <ArrowUpCircle className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  <div>
+                    <p className="font-semibold">
+                      Rilis terbaru {updater.latestRelease.tagName} tersedia
+                    </p>
+                    <p className="mt-0.5 text-emerald-800 dark:text-emerald-300">
+                      {updater.latestRelease.name}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={updater.dismissBanner}
+                    className="rounded-lg border border-emerald-200 bg-white px-3 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100 whitespace-nowrap shrink-0 dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300"
+                  >
+                    Tutup
+                  </button>
+                  <a
+                    href={updater.latestRelease.apkUrl || updater.latestRelease.htmlUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-800 whitespace-nowrap shrink-0"
+                  >
+                    {updater.latestRelease.apkUrl ? (
+                      <>
+                        <Download className="h-3.5 w-3.5" />
+                        Unduh APK
+                      </>
+                    ) : (
+                      <>
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        Lihat Rilis
+                      </>
+                    )}
+                  </a>
+                </div>
+              </div>
+            )}
+
             {syncNotice && (
               <div className="mb-6 flex items-center justify-between gap-4 rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-3 text-xs font-medium text-blue-800 dark:border-blue-900/50 dark:bg-blue-950/30 dark:text-blue-300">
                 <span>{syncNotice}</span>
@@ -759,6 +924,7 @@ export default function App() {
                 stagedFiles={stagedFiles}
                 recentUploads={history}
                 passphrase={passphrase}
+                scanSecretsBeforeUpload={security.scanSecretsBeforeUpload}
                 onPassphraseChange={setPassphrase}
                 onUpdatePrefs={handleUpdatePrefs}
                 onAddFiles={handleAddFiles}
@@ -824,11 +990,49 @@ export default function App() {
               />
             )}
 
+            {activeTab === 'terminal' && (
+              <TerminalPanel
+                config={config}
+                isOnline={isOnline}
+                theme={theme}
+                manualOffline={manualOffline}
+                history={history}
+                queue={queue}
+                onUpdateConfig={(patch) => handleSaveConfig({ ...config, ...patch })}
+                onSetTheme={(mode) => setTheme(mode)}
+                onSetManualOffline={(offline) => {
+                  setManualOffline(offline);
+                  saveManualOffline(offline);
+                }}
+                onSyncQueue={syncAllQueued}
+                onNavigateTab={(tab) => setActiveTab(tab)}
+              />
+            )}
+
             {activeTab === 'settings' && (
               <SettingsPanel
                 config={config}
+                security={security}
+                updater={{
+                  currentBuild: updater.currentBuild,
+                  prefs: updater.prefs,
+                  checking: updater.checking,
+                  updating: updater.updating,
+                  latestBuild: updater.latestBuild,
+                  latestRelease: updater.latestRelease,
+                  updateAvailable: updater.updateAvailable,
+                  releaseAvailable: updater.releaseAvailable,
+                  lastCheckedAt: updater.lastCheckedAt,
+                  error: updater.error,
+                  onUpdatePrefs: updater.updatePrefs,
+                  onCheckNow: () => updater.checkNow(false),
+                  onApplyUpdate: updater.applyUpdate,
+                }}
                 isOnline={isOnline}
                 onSaveConfig={handleSaveConfig}
+                onUpdateSecurity={handleUpdateSecurity}
+                onClearToken={handleClearToken}
+                onLockNow={handleLockApp}
               />
             )}
 
@@ -908,6 +1112,44 @@ export default function App() {
             </div>
           </div>
         </div>
+      )}
+      {/* Security Notice Toast */}
+      {securityNotice && !isLocked && (
+        <div className="fixed bottom-4 right-4 z-[90] flex max-w-sm items-center gap-3 rounded-xl border border-slate-700 bg-slate-900/95 px-4 py-2.5 text-xs font-medium text-slate-100 shadow-lg backdrop-blur-xs">
+          <ShieldCheck className="h-4 w-4 shrink-0 text-blue-400" />
+          <span className="leading-snug">{securityNotice}</span>
+          <button
+            type="button"
+            onClick={clearSecurityNotice}
+            aria-label="Tutup pemberitahuan"
+            className="text-slate-400 hover:text-slate-200"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Privacy Blur Shield when Window Loses Focus */}
+      {windowBlurred && !isLocked && (
+        <div className="fixed inset-0 z-[95] flex flex-col items-center justify-center bg-slate-950/75 p-6 text-center backdrop-blur-xl">
+          <Lock className="h-8 w-8 text-blue-400" />
+          <p className="mt-3 font-display text-base font-semibold text-slate-100">
+            Layar Dilindungi
+          </p>
+          <p className="mt-1 text-xs text-slate-400">
+            Kembali ke jendela GitDrop untuk melanjutkan.
+          </p>
+        </div>
+      )}
+
+      {/* Local PIN Lock Screen Overlay */}
+      {isLocked && security.pinEnabled && (
+        <LockScreen
+          pinHash={security.pinHash}
+          pinSalt={security.pinSalt}
+          onUnlock={() => setIsLocked(false)}
+          onForgotResetToken={handleForgotPinReset}
+        />
       )}
     </div>
   );

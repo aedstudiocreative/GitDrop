@@ -38,18 +38,43 @@ export const DEFAULT_PREFS: UploadPreferences = {
   imageConvertWebp: true,
 };
 
-export function loadConfig(): GitHubConfig {
+const SESSION_TOKEN_KEY = 'gitdrop_session_token_v1';
+
+export function loadConfig(sessionOnlyToken = false): GitHubConfig {
   try {
     const raw = localStorage.getItem(CONFIG_KEY);
-    if (!raw) return DEFAULT_CONFIG;
-    return { ...DEFAULT_CONFIG, ...JSON.parse(raw) };
+    const base = raw ? { ...DEFAULT_CONFIG, ...JSON.parse(raw) } : { ...DEFAULT_CONFIG };
+    if (sessionOnlyToken) {
+      const sessionToken = sessionStorage.getItem(SESSION_TOKEN_KEY) || '';
+      return { ...base, token: sessionToken || base.token };
+    }
+    return base;
   } catch {
     return DEFAULT_CONFIG;
   }
 }
 
-export function saveConfig(config: GitHubConfig): void {
-  localStorage.setItem(CONFIG_KEY, JSON.stringify(config));
+export function saveConfig(config: GitHubConfig, sessionOnlyToken = false): void {
+  if (sessionOnlyToken) {
+    sessionStorage.setItem(SESSION_TOKEN_KEY, config.token);
+    localStorage.setItem(CONFIG_KEY, JSON.stringify({ ...config, token: '' }));
+  } else {
+    sessionStorage.removeItem(SESSION_TOKEN_KEY);
+    localStorage.setItem(CONFIG_KEY, JSON.stringify(config));
+  }
+}
+
+export function clearStoredToken(): void {
+  try {
+    sessionStorage.removeItem(SESSION_TOKEN_KEY);
+    const raw = localStorage.getItem(CONFIG_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<GitHubConfig>;
+      localStorage.setItem(CONFIG_KEY, JSON.stringify({ ...DEFAULT_CONFIG, ...parsed, token: '' }));
+    }
+  } catch {
+    // Ignore storage errors
+  }
 }
 
 export function loadHistory(): UploadHistoryItem[] {

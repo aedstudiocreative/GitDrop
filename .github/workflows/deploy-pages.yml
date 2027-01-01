@@ -47,6 +47,7 @@ jobs:
             export VITE_BASE_PATH="${BASE_PATH}/"
           fi
           npm run build
+          find dist -name "*.map" -type f -delete
           cp dist/index.html dist/404.html
           touch dist/.nojekyll
 

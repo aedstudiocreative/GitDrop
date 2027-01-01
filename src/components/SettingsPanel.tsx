@@ -17,19 +17,53 @@ import {
 } from 'lucide-react';
 import { formatBytes } from '../lib/compression';
 import { listUserRepositories, verifyGitHubConnection } from '../lib/github';
+import { stripControlChars } from '../lib/security';
 import { clearAllCachedPayloads, getCachedPayloadCount } from '../lib/storage';
-import type { GitHubConfig, GitHubRepoInfo, GitHubUserInfo } from '../types';
+import { SecuritySettingsSection } from './SecuritySettingsSection';
+import { UpdateSettingsSection } from './UpdateSettingsSection';
+import type {
+  BuildMetadata,
+  LatestReleaseInfo,
+  UpdaterPreferences,
+} from '../lib/updater';
+import type { GitHubConfig, GitHubRepoInfo, GitHubUserInfo, SecuritySettings } from '../types';
+
+export interface SettingsUpdaterProps {
+  currentBuild: BuildMetadata;
+  prefs: UpdaterPreferences;
+  checking: boolean;
+  updating: boolean;
+  latestBuild: BuildMetadata | null;
+  latestRelease: LatestReleaseInfo | null;
+  updateAvailable: boolean;
+  releaseAvailable: boolean;
+  lastCheckedAt: number | null;
+  error: string | null;
+  onUpdatePrefs: (next: UpdaterPreferences) => void;
+  onCheckNow: () => Promise<void>;
+  onApplyUpdate: () => Promise<void>;
+}
 
 interface SettingsPanelProps {
   config: GitHubConfig;
+  security: SecuritySettings;
+  updater: SettingsUpdaterProps;
   isOnline: boolean;
   onSaveConfig: (next: GitHubConfig) => void;
+  onUpdateSecurity: (next: SecuritySettings) => void;
+  onClearToken: () => void;
+  onLockNow: () => void;
 }
 
 export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   config,
+  security,
+  updater,
   isOnline,
   onSaveConfig,
+  onUpdateSecurity,
+  onClearToken,
+  onLockNow,
 }) => {
   const [draft, setDraft] = useState<GitHubConfig>(config);
   const [showToken, setShowToken] = useState(false);
@@ -38,6 +72,13 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   useEffect(() => {
     setDraft(config);
   }, [config]);
+
+  // Auto-hide revealed token after 15 seconds
+  useEffect(() => {
+    if (!showToken) return;
+    const id = window.setTimeout(() => setShowToken(false), 15000);
+    return () => window.clearTimeout(id);
+  }, [showToken]);
 
   const [verifying, setVerifying] = useState(false);
   const [verifyError, setVerifyError] = useState<string | null>(null);
@@ -169,13 +210,25 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       const parsed = JSON.parse(await file.text()) as Partial<GitHubConfig>;
       const next: GitHubConfig = {
         ...draft,
-        owner: typeof parsed.owner === 'string' ? parsed.owner : draft.owner,
-        repo: typeof parsed.repo === 'string' ? parsed.repo : draft.repo,
-        branch: typeof parsed.branch === 'string' ? parsed.branch : draft.branch,
-        basePath: typeof parsed.basePath === 'string' ? parsed.basePath : draft.basePath,
+        owner:
+          typeof parsed.owner === 'string'
+            ? stripControlChars(parsed.owner, 100)
+            : draft.owner,
+        repo:
+          typeof parsed.repo === 'string'
+            ? stripControlChars(parsed.repo, 100)
+            : draft.repo,
+        branch:
+          typeof parsed.branch === 'string'
+            ? stripControlChars(parsed.branch, 120) || 'main'
+            : draft.branch,
+        basePath:
+          typeof parsed.basePath === 'string'
+            ? stripControlChars(parsed.basePath, 200)
+            : draft.basePath,
         commitTemplate:
           typeof parsed.commitTemplate === 'string'
-            ? parsed.commitTemplate
+            ? stripControlChars(parsed.commitTemplate, 200)
             : draft.commitTemplate,
         overwriteExisting:
           typeof parsed.overwriteExisting === 'boolean'
@@ -240,6 +293,10 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 value={draft.token}
                 onChange={(e) => setDraft({ ...draft, token: e.target.value })}
                 placeholder="ghp_xxxxxxxxxxxxxxxxxxxx atau github_pat_..."
+                autoComplete="off"
+                spellCheck={false}
+                autoCapitalize="off"
+                autoCorrect="off"
                 className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 pr-10 font-mono text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
               />
               <button
@@ -526,6 +583,32 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           </p>
         )}
       </div>
+
+      {/* App Security & Copy-Paste Protection */}
+      <SecuritySettingsSection
+        security={security}
+        onUpdateSecurity={onUpdateSecurity}
+        onClearToken={onClearToken}
+        onLockNow={onLockNow}
+      />
+
+      {/* Automatic Latest Build & APK Release Updater */}
+      <UpdateSettingsSection
+        currentBuild={updater.currentBuild}
+        prefs={updater.prefs}
+        checking={updater.checking}
+        updating={updater.updating}
+        isOnline={isOnline}
+        latestBuild={updater.latestBuild}
+        latestRelease={updater.latestRelease}
+        updateAvailable={updater.updateAvailable}
+        releaseAvailable={updater.releaseAvailable}
+        lastCheckedAt={updater.lastCheckedAt}
+        error={updater.error}
+        onUpdatePrefs={updater.onUpdatePrefs}
+        onCheckNow={updater.onCheckNow}
+        onApplyUpdate={updater.onApplyUpdate}
+      />
     </div>
   );
 };

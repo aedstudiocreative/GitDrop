@@ -41,6 +41,7 @@ jobs:
         run: |
           npm install --legacy-peer-deps
           npm run build
+          find dist -name "*.map" -type f -delete
 
       - name: Initialize Capacitor Android project & plugins
         run: |
@@ -54,6 +55,28 @@ jobs:
             npx cap add android
           fi
           npx cap sync android
+
+      - name: Harden Android APK manifest and release code shrinking
+        run: |
+          node -e '
+            const fs = require("fs");
+            const manifestPath = "android/app/src/main/AndroidManifest.xml";
+            if (fs.existsSync(manifestPath)) {
+              let xml = fs.readFileSync(manifestPath, "utf8");
+              if (xml.includes("android:allowBackup=")) {
+                xml = xml.replace(/android:allowBackup="[^"]*"/g, "android:allowBackup=\"false\"");
+              } else {
+                xml = xml.replace("<application", "<application android:allowBackup=\"false\"");
+              }
+              fs.writeFileSync(manifestPath, xml, "utf8");
+            }
+            const gradlePath = "android/app/build.gradle";
+            if (fs.existsSync(gradlePath)) {
+              let gradle = fs.readFileSync(gradlePath, "utf8");
+              gradle = gradle.replace(/minifyEnabled\s+false/g, "minifyEnabled true\n            shrinkResources true");
+              fs.writeFileSync(gradlePath, gradle, "utf8");
+            }
+          '
 
       - name: Generate Android icons and splash screens from public/icon.svg
         run: |

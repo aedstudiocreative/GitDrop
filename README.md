@@ -47,7 +47,11 @@ Dikembangkan oleh **Aed Studio Creative**.
 - Sinkronisasi otomatis berjalan saat koneksi internet kembali aktif.
 - Dapat diinstal sebagai **PWA** dengan dukungan Service Worker dan tema **Terang / Gelap**.
 
-### 8. Dukungan Build Android APK (Capacitor)
+### 8. Terminal / CLI (GitDrop Command Console)
+- Console perintah cepat berbasis **GitHub REST API** dan utilitas lokal browser (`help`, `status`, `whoami`, `repos`, `use`, `repo-create`, `branches`, `ls`, `cat`, `touch`, `rm`, `raw`, `cdn`, `pages`, `history`, `queue`, `sync`, `hash`, `base64`, `theme`, `offline`).
+- Mendukung riwayat panah atas/bawah, *Tab autocomplete*, serta tombol perintah cepat yang nyaman di desktop maupun mobile/APK. *(Bukan shell OS — tidak menjalankan `npm install`, `node`, atau `python`.)*
+
+### 9. Dukungan Build Android APK (Capacitor)
 - Siap dikompilasi menjadi aplikasi Android (`.apk`) melalui **GitHub Actions** (`.github/workflows/build-apk.yml`).
 - Dilengkapi ikon adaptif & splash screen berbasis `public/icon.svg` serta dialog konfirmasi keluar saat tombol Back Android ditekan.
 

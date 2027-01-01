@@ -22,6 +22,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { formatBytes } from '../lib/compression';
+import { scanFileForSecrets, type SecretFinding } from '../lib/security';
 import { buildEmbedSnippets } from '../lib/snippets';
 import type {
   CompressionFormat,
@@ -38,6 +39,7 @@ interface UploadWorkspaceProps {
   stagedFiles: StagedFile[];
   recentUploads: UploadHistoryItem[];
   passphrase: string;
+  scanSecretsBeforeUpload?: boolean;
   onPassphraseChange: (val: string) => void;
   onUpdatePrefs: (next: UploadPreferences) => void;
   onAddFiles: (files: FileList | File[]) => void;
@@ -62,6 +64,7 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
   stagedFiles,
   recentUploads,
   passphrase,
+  scanSecretsBeforeUpload = true,
   onPassphraseChange,
   onUpdatePrefs,
   onAddFiles,
@@ -81,6 +84,38 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
   const [isProcessingAll, setIsProcessingAll] = useState(false);
   const [isBundling, setIsBundling] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [secretFindings, setSecretFindings] = useState<Record<string, SecretFinding[]>>({});
+
+  // Auto-hide passphrase after 15 seconds if shown
+  useEffect(() => {
+    if (!showPassphrase) return;
+    const id = window.setTimeout(() => setShowPassphrase(false), 15000);
+    return () => window.clearTimeout(id);
+  }, [showPassphrase]);
+
+  // Scan staged files for accidental API tokens, private keys, or .env files
+  useEffect(() => {
+    if (!scanSecretsBeforeUpload || stagedFiles.length === 0) {
+      setSecretFindings({});
+      return;
+    }
+    let cancelled = false;
+    const runScan = async () => {
+      const next: Record<string, SecretFinding[]> = {};
+      for (const item of stagedFiles) {
+        if (item.encrypt) continue;
+        const found = await scanFileForSecrets(item.file);
+        if (found.length > 0) {
+          next[item.id] = found;
+        }
+      }
+      if (!cancelled) setSecretFindings(next);
+    };
+    void runScan();
+    return () => {
+      cancelled = true;
+    };
+  }, [stagedFiles, scanSecretsBeforeUpload]);
 
   const isConfigComplete = Boolean(
     config.token.trim() && config.owner.trim() && config.repo.trim()
@@ -469,6 +504,10 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
                   value={passphrase}
                   onChange={(e) => onPassphraseChange(e.target.value)}
                   placeholder="Minimal 4 karakter..."
+                  autoComplete="off"
+                  spellCheck={false}
+                  autoCapitalize="off"
+                  autoCorrect="off"
                   className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 pr-9 font-mono text-xs text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                 />
                 <button
@@ -543,6 +582,36 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
               </button>
             </div>
           </div>
+
+          {Object.keys(secretFindings).length > 0 && (
+            <div className="flex flex-col gap-3 border-b border-amber-200 bg-amber-50/80 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between dark:border-amber-900/50 dark:bg-amber-950/30">
+              <div className="flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                <div>
+                  <p className="font-semibold">
+                    Terdeteksi {Object.keys(secretFindings).length} file berpotensi berisi token / kunci sensitif
+                  </p>
+                  <p className="mt-0.5 text-amber-800 dark:text-amber-300">
+                    {Object.entries(secretFindings)
+                      .map(([, list]) => `${list[0].fileName} (${list.map((x) => x.label).join(', ')})`)
+                      .join(' · ')}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  for (const id of Object.keys(secretFindings)) {
+                    onUpdateStagedOptions(id, { encrypt: true });
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-medium text-amber-900 hover:bg-amber-100 whitespace-nowrap shrink-0 dark:border-amber-800 dark:bg-slate-900 dark:text-amber-200 dark:hover:bg-amber-950/50"
+              >
+                <Lock className="h-3.5 w-3.5" />
+                Enkripsi File Sensitif
+              </button>
+            </div>
+          )}
 
           <div className="divide-y divide-slate-200 dark:divide-slate-800">
             {stagedFiles.map((item) => {

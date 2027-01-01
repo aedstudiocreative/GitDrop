@@ -7,6 +7,7 @@ export type WorkspaceTab =
   | 'pages-deploy'
   | 'history'
   | 'queue'
+  | 'terminal'
   | 'settings'
   | 'about'
   | 'privacy'
@@ -95,6 +96,22 @@ export interface UploadPreferences {
   imageMaxDimension: number; // 0 = original, 1920, 1280
   imageQuality: number; // 0.6 - 0.95
   imageConvertWebp: boolean;
+}
+
+export interface SecuritySettings {
+  blockCopyCut: boolean;
+  blockPasteText: boolean;
+  blockContextMenu: boolean;
+  blockDragAssets: boolean;
+  blockInspectShortcuts: boolean;
+  blockPrint: boolean;
+  blurOnWindowLeave: boolean;
+  scanSecretsBeforeUpload: boolean;
+  sessionOnlyToken: boolean;
+  pinEnabled: boolean;
+  pinHash: string;
+  pinSalt: string;
+  autoLockMinutes: number; // 0 = off, 1, 5, 15, 30
 }
 
 export interface UploadHistoryItem {

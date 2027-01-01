@@ -1,5 +1,6 @@
 import React from 'react';
 import { BookOpen, Info, Lock, ShieldCheck, Upload } from 'lucide-react';
+import { CURRENT_BUILD, formatBuildDate } from '../lib/updater';
 
 interface InfoActionProps {
   onGoToUpload: () => void;
@@ -15,6 +16,10 @@ export const AboutPanel: React.FC<InfoActionProps> = ({ onGoToUpload }) => {
     {
       title: 'Manajer Repositori, Branch & Editor File',
       desc: 'Buat repositori baru (akun pribadi atau organisasi), ubah deskripsi dan visibilitas, kelola branch, jelajahi folder, serta buat atau edit file teks seperti README.md dan index.html langsung dari aplikasi.',
+    },
+    {
+      title: 'Terminal / CLI Berbasis GitHub API',
+      desc: 'Jalankan perintah cepat seperti whoami, repos, use, repo-create, branches, ls, cat, touch, rm, pages status, history, queue, sync, hash SHA-256, dan base64 langsung dari console browser lengkap dengan riwayat panah atas/bawah dan Tab autocomplete.',
     },
     {
       title: 'GitHub ZIP Deployer',
@@ -75,7 +80,7 @@ export const AboutPanel: React.FC<InfoActionProps> = ({ onGoToUpload }) => {
           ))}
         </div>
 
-        <div className="mt-6 border-t border-slate-200 pt-5 dark:border-slate-800">
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-5 dark:border-slate-800">
           <button
             type="button"
             onClick={onGoToUpload}
@@ -84,6 +89,9 @@ export const AboutPanel: React.FC<InfoActionProps> = ({ onGoToUpload }) => {
             <Upload className="h-3.5 w-3.5" />
             Mulai Unggah File
           </button>
+          <span className="font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+            v{CURRENT_BUILD.version} · {CURRENT_BUILD.commitSha} · {formatBuildDate(CURRENT_BUILD.builtAt)}
+          </span>
         </div>
       </div>
     </div>
@@ -111,6 +119,10 @@ export const PrivacyPanel: React.FC = () => {
     {
       title: '5. Kendali Penuh atas Data Lokal',
       body: 'Anda dapat menghapus riwayat unggahan, membatalkan antrean offline, menghapus file dari repositori GitHub, serta membersihkan seluruh cache pratinjau lokal kapan saja melalui menu Pengaturan Token.',
+    },
+    {
+      title: '6. Perlindungan Aktif Aplikasi (Salin-Tempel, PIN & Pemindai Rahasia)',
+      body: 'GitDrop dilengkapi proteksi anti salin/potong/seleksi teks di luar kolom input, pembatasan klik kanan dan seret aset, blokir pintasan inspeksi/cetak, kabur layar otomatis saat pindah tab, kunci PIN lokal berbasis hash PBKDF2-SHA256, mode token khusus sesi, sensor token otomatis di Terminal, serta pemindai file sensitif (.env, private key, token API) sebelum unggah. Semua opsi dapat disesuaikan di Pengaturan Token.',
     },
   ];
 

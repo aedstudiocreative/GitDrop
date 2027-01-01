@@ -5,6 +5,13 @@ coverage/
 .DS_Store
 *.log
 *.zip
+*.map
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
 public/assets/aistudio/
 .env*
 !.env.example
