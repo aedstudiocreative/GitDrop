@@ -147,61 +147,54 @@ jobs:
       - name: Make Gradle wrapper executable
         run: chmod +x android/gradlew
 
-      - name: Build Debug & Optional Signed Release APK
+      - name: Build Debug & Permanently Signed Release APK
+        id: sign_apk
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          APP_VERSION: ${{ steps.release_meta.outputs.app_version }}
         run: |
           cd android
-          ./gradlew assembleDebug --no-daemon
-
-          if [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
-            ALIAS_NAME="${KEY_ALIAS:-AED}"
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
             TARGET_KEYSTORE="$GITHUB_WORKSPACE/android/app/signing.keystore"
+            trap 'rm -f "$TARGET_KEYSTORE"' EXIT
 
-            if [ -n "$KEYSTORE_BASE64" ]; then
-              echo "$KEYSTORE_BASE64" | base64 -d > "$TARGET_KEYSTORE"
-            elif [ -f "$GITHUB_WORKSPACE/signing.keystore" ]; then
-              cp "$GITHUB_WORKSPACE/signing.keystore" "$TARGET_KEYSTORE"
-            else
-              keytool -genkeypair -v \
-                -keystore "$TARGET_KEYSTORE" \
-                -storetype PKCS12 \
-                -keyalg RSA \
-                -keysize 2048 \
-                -validity 10000 \
-                -alias "$ALIAS_NAME" \
-                -storepass "$KEYSTORE_PASSWORD" \
-                -keypass "$KEY_PASSWORD" \
-                -dname "CN=AED STUDIO CREATIVE, OU=MALANGBONG, O=GARUT, C=ID"
-            fi
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > "$TARGET_KEYSTORE"
+
+            echo "Verifying permanent signing certificate fingerprint:"
+            keytool -list -v -keystore "$TARGET_KEYSTORE" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" | grep -E "Owner:|Valid from:|SHA256:" || true
 
             ./gradlew assembleRelease --no-daemon \
               -Pandroid.injected.signing.store.file="$TARGET_KEYSTORE" \
               -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
-              -Pandroid.injected.signing.key.alias="$ALIAS_NAME" \
+              -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
               -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
 
-            rm -f "$TARGET_KEYSTORE"
+            cp app/build/outputs/apk/release/app-release.apk "app/build/outputs/apk/release/GitDrop-v${APP_VERSION}.apk"
+            echo "signed_release=true" >> "$GITHUB_OUTPUT"
+            echo "release_apk=android/app/build/outputs/apk/release/GitDrop-v${APP_VERSION}.apk" >> "$GITHUB_OUTPUT"
           else
-            echo "Notice: ANDROID_KEYSTORE_PASSWORD/ANDROID_KEY_PASSWORD secrets not configured. Skipping signed release APK."
+            echo "::warning::Permanent keystore secrets (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD) belum lengkap. Release APK dilewati agar tidak membuat tanda tangan acak yang memaksa uninstall versi lama."
+            ./gradlew assembleDebug --no-daemon
+            echo "signed_release=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Upload Debug APK Artifact
+      - name: Upload Signed Release APK Artifact
+        if: steps.sign_apk.outputs.signed_release == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: GitDrop-Android-Release-APK
+          path: ${{ steps.sign_apk.outputs.release_apk }}
+          retention-days: 30
+
+      - name: Upload Debug APK Artifact (Fallback)
+        if: steps.sign_apk.outputs.signed_release != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: GitDrop-Android-Debug-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
-          retention-days: 30
-
-      - name: Upload Signed Release APK Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: GitDrop-Android-Release-APK
-          path: android/app/build/outputs/apk/release/app-release.apk
-          if-no-files-found: ignore
           retention-days: 30
 
       - name: Publish Automatic GitHub Release (Latest APK & version.json)
@@ -214,6 +207,5 @@ jobs:
           make_latest: "true"
           fail_on_unmatched_files: false
           files: |
-            android/app/build/outputs/apk/debug/app-debug.apk
-            android/app/build/outputs/apk/release/app-release.apk
+            ${{ steps.sign_apk.outputs.signed_release == 'true' && steps.sign_apk.outputs.release_apk || 'android/app/build/outputs/apk/debug/app-debug.apk' }}
             dist/version.json

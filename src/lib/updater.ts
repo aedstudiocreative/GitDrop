@@ -160,14 +160,16 @@ export async function fetchLatestGitHubRelease(
     return null;
   }
 
-  const apkAsset = Array.isArray(data.assets)
-    ? data.assets.find(
+  const apkAssets = Array.isArray(data.assets)
+    ? data.assets.filter(
         (a) =>
           typeof a.name === 'string' &&
           a.name.toLowerCase().endsWith('.apk') &&
           isSafeHttpUrl(a.browser_download_url)
       )
-    : undefined;
+    : [];
+  const apkAsset =
+    apkAssets.find((a) => !a.name!.toLowerCase().includes('debug')) || apkAssets[0];
 
   return {
     tagName: data.tag_name,
