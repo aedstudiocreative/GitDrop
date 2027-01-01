@@ -147,7 +147,7 @@ jobs:
       - name: Make Gradle wrapper executable
         run: chmod +x android/gradlew
 
-      - name: Build Debug & Permanently Signed Release APK
+      - name: Build Debug & Permanently Signed Release APK (AED.SF / AED.RSA)
         id: sign_apk
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -157,22 +157,47 @@ jobs:
           APP_VERSION: ${{ steps.release_meta.outputs.app_version }}
         run: |
           cd android
-          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            ALIAS_NAME="${KEY_ALIAS:-AED}"
             TARGET_KEYSTORE="$GITHUB_WORKSPACE/android/app/signing.keystore"
             trap 'rm -f "$TARGET_KEYSTORE"' EXIT
 
             printf '%s' "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > "$TARGET_KEYSTORE"
 
-            echo "Verifying permanent signing certificate fingerprint:"
-            keytool -list -v -keystore "$TARGET_KEYSTORE" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" | grep -E "Owner:|Valid from:|SHA256:" || true
+            ./gradlew assembleRelease --no-daemon
 
-            ./gradlew assembleRelease --no-daemon \
-              -Pandroid.injected.signing.store.file="$TARGET_KEYSTORE" \
-              -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
-              -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
-              -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+            BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME"/build-tools/* 2>/dev/null | sort -V | tail -n 1)
+            if [ -z "$BUILD_TOOLS_DIR" ] || [ ! -x "$BUILD_TOOLS_DIR/apksigner" ] || [ ! -x "$BUILD_TOOLS_DIR/zipalign" ]; then
+              echo "::error::Android build-tools (apksigner/zipalign) tidak ditemukan di $ANDROID_HOME."
+              exit 1
+            fi
 
-            cp app/build/outputs/apk/release/app-release.apk "app/build/outputs/apk/release/GitDrop-v${APP_VERSION}.apk"
+            UNSIGNED_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+            ALIGNED_APK="app/build/outputs/apk/release/app-release-aligned.apk"
+            FINAL_APK="app/build/outputs/apk/release/GitDrop-v${APP_VERSION}.apk"
+
+            "$BUILD_TOOLS_DIR/zipalign" -p -f 4 "$UNSIGNED_APK" "$ALIGNED_APK"
+
+            "$BUILD_TOOLS_DIR/apksigner" sign \
+              --v1-signing-enabled true \
+              --v2-signing-enabled true \
+              --v3-signing-enabled true \
+              --v1-signer-name AED \
+              --ks "$TARGET_KEYSTORE" \
+              --ks-key-alias "$ALIAS_NAME" \
+              --ks-pass env:KEYSTORE_PASSWORD \
+              --key-pass env:KEY_PASSWORD \
+              --out "$FINAL_APK" \
+              "$ALIGNED_APK"
+
+            rm -f "$ALIGNED_APK"
+
+            echo "=== Verifikasi File Manifest Tanda Tangan (META-INF) ==="
+            unzip -l "$FINAL_APK" | grep -E "META-INF/(MANIFEST\.MF|AED\.SF|AED\.RSA)" || true
+
+            echo "=== Verifikasi Sertifikat & Fingerprint SHA-256 ==="
+            "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs "$FINAL_APK"
+
             echo "signed_release=true" >> "$GITHUB_OUTPUT"
             echo "release_apk=android/app/build/outputs/apk/release/GitDrop-v${APP_VERSION}.apk" >> "$GITHUB_OUTPUT"
           else
